@@ -596,6 +596,62 @@ function placeSound(where: Where): AudioNode | null {
   return gain;
 }
 
+/** What a boot can land on (footsteps.ts picks it from the texture under you). */
+export type FootSurface = 'dirt' | 'stone' | 'wood' | 'metal';
+
+/** The spur's jingle on every step: how loud, relative to the step (0 = no spurs). */
+const SPUR_VOLUME = 0.22;
+
+/**
+ * One footstep (render/footsteps.ts plays it on every footfall of the view
+ * bob). A boot hits in two contacts, HEEL then TOE (HEEL_TOE seconds apart,
+ * the second softer): that little "ta-tak" is what makes it a step and not a
+ * knock. Each surface is the same recipe with other numbers:
+ * - dirt: dull low thud + a wide, dark noise (a lowpass filter): the crunch of earth;
+ * - stone: a short, bright click (bandpass noise high up) and a tight thud;
+ * - wood: a HOLLOW knock: a sine that drops a little, plus a resonant noise
+ *   band in the middle (high Q = a narrow band that "sings": the plank);
+ * - metal: the tin "bong": the inharmonic partials of ring(), short and quiet.
+ * Then the spurs: two tiny high rings, a western boot never steps in silence.
+ * Every value moves a few % at random: identical steps sound like a machine gun.
+ * `volume` 0..1, `pan` -1..1 (which foot), `heavy` = a landing: both feet,
+ * louder and lower.
+ */
+export function playFootstep(surface: FootSurface, volume: number, pan: number, heavy: boolean): void {
+  const out = placeSound({ volume: volume * (heavy ? 1.3 : 1), pan });
+  if (!out) return;
+  const vary = () => 0.92 + Math.random() * 0.16;
+  const low = heavy ? 0.75 : 1; // a landing sounds deeper
+  const HEEL_TOE = heavy ? 0.012 : 0.028;
+  for (const [start, part] of [[0, 1], [HEEL_TOE, 0.55]] as const) {
+    switch (surface) {
+      case 'dirt':
+        thump({ out, start, duration: 0.09, volume: 0.5 * part, from: 130 * low * vary(), to: 55 });
+        noiseBurst({ out, start, duration: 0.1, volume: 0.35 * part, filter: 'lowpass', frequency: 900 * vary(), frequencyEnd: 250 });
+        noiseBurst({ out, start: start + 0.01, duration: 0.05, volume: 0.08 * part, filter: 'bandpass', frequency: 3200 * vary(), q: 1.5 });
+        break;
+      case 'stone':
+        thump({ out, start, duration: 0.05, volume: 0.4 * part, from: 190 * low * vary(), to: 90 });
+        noiseBurst({ out, start, duration: 0.035, volume: 0.35 * part, filter: 'bandpass', frequency: 2600 * vary(), q: 2.5 });
+        break;
+      case 'wood':
+        thump({ out, start, duration: 0.11, volume: 0.55 * part, from: 210 * low * vary(), to: 150 });
+        noiseBurst({ out, start, duration: 0.08, volume: 0.3 * part, filter: 'bandpass', frequency: 850 * vary(), q: 4 });
+        break;
+      case 'metal':
+        thump({ out, start, duration: 0.06, volume: 0.35 * part, from: 160 * low * vary(), to: 80 });
+        noiseBurst({ out, start, duration: 0.05, volume: 0.2 * part, filter: 'bandpass', frequency: 3500 * vary(), q: 3 });
+        if (part === 1) ring(420 * low * vary(), heavy ? 0.35 : 0.18, 0.12, out);
+        break;
+    }
+  }
+  // The spurs: two little rings, slightly out of step with each other.
+  if (SPUR_VOLUME > 0) {
+    ring(3300 * vary(), 0.12, 0.05 * SPUR_VOLUME * 4, out);
+    ring(4100 * vary(), 0.09, 0.03 * SPUR_VOLUME * 4, out);
+  }
+}
+
 /**
  * Ghoul groan: a low buzzing "voice" (sawtooth wave) with a wobble
  * (vibrato: a slow oscillator modulating the pitch), filtered to sound like

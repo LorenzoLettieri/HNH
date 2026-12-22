@@ -89,6 +89,7 @@ import { applySky, createSky, directionFromAngles, updateSky } from './render/sk
 import { createShaderWatch } from './render/warmUp';
 import { modelsLoaded } from './render/weapons/gunModel';
 import { createPerfMeter } from './render/perfMeter';
+import { createFootsteps } from './render/footsteps';
 
 // --- Renderer -------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: false });
@@ -153,6 +154,7 @@ function applyAtmosphere(a: Atmosphere): void {
 // ?level=arena in the URL picks another level (see src/levels/index.ts).
 const params = new URLSearchParams(location.search);
 const world = LEVELS[params.get('level') ?? DEFAULT_LEVEL] ?? LEVELS[DEFAULT_LEVEL];
+const footsteps = createFootsteps(world);
 // The whole game state (player + entities), created from the level.
 // The seed makes every game different (which enemies, where). ?seed=123 in
 // the URL replays the same sequence: handy to test a specific situation.
@@ -600,6 +602,7 @@ renderer.setAnimationLoop((now: number) => {
   camera.rotation.x = view.pitch + viewKick; // the punch is only visual: aim is unaffected
   camera.rotation.y = view.yaw;
   const eye = updateCameraFeel(camera, player, dt);
+  footsteps.update(events, player); // a step every time the bob's phase passes a footfall
   controlSettings.lookScale = lookScale(camera); // zoomed in: slower mouse
   // Aimed down the sights the crosshair goes away: the sights ARE the crosshair.
   crosshair.style.opacity = adsAmount(player) > 0.6 ? '0' : '';

@@ -123,9 +123,20 @@ let fovPunch = 0; // degrees the shot adds to the FOV right now
 let bobPhase = 0; // the step phase φ: a footfall every π
 let bobAmount = 0; // 0 = no bob, 1 = running at full speed (smoothed)
 
-/** The step phase (a footfall every π): the gun's bob follows it. */
+/** The step phase (a footfall every π): the gun's bob and the footsteps (footsteps.ts) follow it. */
 export function stepPhase(): number {
   return bobPhase;
+}
+
+/**
+ * A foot touched the ground NOW (a landing): the step phase jumps to the next
+ * footfall (the next multiple of π), so the next step comes one whole step
+ * later instead of a few hundredths of a second after the landing (a
+ * "double" step). Invisible: in the air the bob had already faded out.
+ */
+export function alignStep(): void {
+  bobPhase = Math.ceil(bobPhase / Math.PI) * Math.PI;
+  if (bobPhase >= 2 * Math.PI) bobPhase -= 2 * Math.PI;
 }
 
 /**
