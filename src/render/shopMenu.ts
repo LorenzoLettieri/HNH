@@ -11,9 +11,12 @@
 //   bought with TWO clicks on its box: the first turns it into "CONFERMA", the
 //   second buys (a misclick in a hurry, with the horde at the door, shouldn't
 //   cost 800). One you own says "POTENZIA": a click opens...
-// - ...the UPGRADE panel, to the left of the main one: the cards on that
-//   weapon's counter (src/sim/upgrades.ts), its level as pips, bought with the
-//   same double click. A click on the same weapon again closes it.
+// - ...the UPGRADE panel, to the left of the main one: the weapon's TWO PATHS
+//   side by side, every card of both in full (src/sim/upgrades.ts). Bought:
+//   gold. The next one: a box you buy with the same double click. The rest:
+//   dimmed, but readable, with its price, so you can plan. Once you take a
+//   path the other one is shown closed. A click on the same weapon again
+//   closes the panel.
 // A purchase click doesn't buy anything by itself: it queues a request
 // (queueBuy in controls.ts) that the next tick carries to the simulation, and
 // the answer comes back as an event ('purchase' / 'purchaseFailed', see onEvents).
@@ -27,7 +30,7 @@ import { tuning } from '../sim/config';
 import type { SimEvent } from '../sim/events';
 import type { PlayerState } from '../sim/player';
 import { ownsItem, shopCatalog, type PurchaseId, type ShopItemId } from '../sim/shop';
-import { upgradeLevel, upgradeOffer, upgradePrice, type CardId } from '../sim/upgrades';
+import { chosenPath, PATHS, upgradeLevel, upgradeOffer, upgradePrice, upgradePriceAt, type CardId } from '../sim/upgrades';
 import { isMelee, type GearId } from '../sim/weapon';
 import type { ShopSpawn } from '../sim/world';
 import { createForgeRows, FORGE_GREETING } from './forgeMenu';
@@ -240,15 +243,47 @@ const WEAPON_NAMES: Record<GearId, string> = {
   lasso: 'Lazo',
 };
 
+/** The paths' names: [path A, path B] for each weapon (the cards are in PATHS, upgrades.ts). */
+const PATH_TEXT: Record<GearId, readonly [{ name: string; tagline: string }, { name: string; tagline: string }]> = {
+  revolver: [
+    { name: 'Dead Eye', tagline: 'Raffiche che non perdonano' },
+    { name: 'Cavaliere', tagline: 'Spara a mezz’aria, rimbalza' },
+  ],
+  shotgun: [
+    { name: 'Mulo', tagline: 'Il contraccolpo è un trampolino' },
+    { name: 'Spazzaneve', tagline: 'Spingi, sbatti, brucia' },
+  ],
+  rifle: [
+    { name: 'Cecchino', tagline: 'Un colpo, un morto' },
+    { name: 'Leva', tagline: 'Cadenza, fori nei muri' },
+  ],
+  dynamite: [
+    { name: 'Razzo', tagline: 'Fuoco dritto e veloce' },
+    { name: 'Mina', tagline: 'Piazza e fai saltare' },
+  ],
+  shovel: [
+    { name: 'Cielo', tagline: 'Colpi in aria e schianti' },
+    { name: 'Terra', tagline: 'Più corri, più fa male' },
+  ],
+  lasso: [
+    { name: 'Rampino', tagline: 'Voli di corda in corda' },
+    { name: 'Cappio', tagline: 'Prendi, strattona, schianta' },
+  ],
+};
+
+const ROMAN = ['I', 'II', 'III'];
+
 /** What he says after a purchase, and when you can't pay. */
 const THANKS = '“Affare fatto. Trattala bene, e lei tratterà bene te.”';
 const CARD_THANKS = '“Ora sì che ragiona. Torna quando vuoi altro ferro buono.”';
 /** When he swaps your melee weapons. */
 const SWAP_LINE = '“Te lo tengo io, l’altro. Un uomo porta un ferro solo per le mani.”';
 const NO_MONEY = '“Con quei quattro spiccioli? Torna quando avrai il vildenaro, straniero.”';
-/** The upgrade panel when there's nothing to choose. */
+/** The upgrade panel's note: nothing bought yet / on a path / maxed out. */
+const NOTE_CHOOSE = 'Scegli un sentiero. Il primo che compri chiude l’altro, fino alla morte.';
+const NOTE_NEXT = 'Il prossimo costerà di più.';
 const MAXED = 'Al massimo. Nemmeno il diavolo sa fare di meglio.';
-const NOTHING_LEFT = 'Per quest’arma non ho niente, per ora.';
+const NOTE_SOON = 'Il resto del sentiero non è ancora pronto.';
 
 /** Seconds the "CONFERMA" stays up waiting for the second click, then the box goes back to normal. */
 const CONFIRM_TIME = 3;
@@ -315,7 +350,7 @@ export function createShopMenu(options: { onCloseClick: () => void }): ShopMenu 
   const upPanel = document.getElementById('shop-upgrades')!;
   const upTitle = document.getElementById('shop-upgrades-title')!;
   const upPips = document.getElementById('shop-upgrades-pips')!;
-  const upList = document.getElementById('shop-upgrades-cards')!;
+  const upPaths = document.getElementById('shop-upgrades-paths')!;
   const upNote = document.getElementById('shop-upgrades-note')!;
   const prompt = document.getElementById('shop-prompt')!;
   const grabHint = document.getElementById('grab-hint')!;
@@ -450,7 +485,7 @@ export function createShopMenu(options: { onCloseClick: () => void }): ShopMenu 
   function cardsSignature(player: PlayerState): string {
     if (selected === null) return '';
     const w = selected;
-    return `${w}:${upgradeLevel(player, w)}:${upgradePrice(player, w)}:${upgradeOffer(player, w).join(',')}`;
+    return `${w}:${chosenPath(player, w)}:${upgradeLevel(player, w)}:${upgradePrice(player, w)}:${upgradeOffer(player, w).join(',')}`;
   }
 
   /** The main panel: one box per weapon. */
@@ -461,10 +496,34 @@ export function createShopMenu(options: { onCloseClick: () => void }): ShopMenu 
     weaponsBuiltFor = weaponsSignature();
   }
 
-  /** The upgrade panel of the selected weapon: title, level, the cards on the counter. */
+  /** A tier that isn't a button: bought, still locked, or not written yet. */
+  function makeTier(parent: HTMLElement, state: 'bought' | 'locked' | 'soon', tier: number, card: CardId | null, price: number): void {
+    const el = document.createElement('div');
+    el.className = `path-tier ${state}`;
+    el.innerHTML = `
+      <span class="path-tier-num"></span>
+      <span class="shop-item-text">
+        <span class="shop-item-name"></span>
+        <span class="shop-item-desc"></span>
+      </span>
+      <span class="path-tier-price"></span>`;
+    el.querySelector('.path-tier-num')!.textContent = ROMAN[tier];
+    el.querySelector('.shop-item-name')!.textContent = card ? CARD_TEXT[card].name : 'In arrivo';
+    el.querySelector('.shop-item-desc')!.textContent = card ? CARD_TEXT[card].desc : 'Questa carta non è ancora pronta.';
+    el.querySelector('.path-tier-price')!.textContent = state === 'bought' ? '✓' : state === 'soon' ? '' : String(price);
+    parent.append(el);
+  }
+
+  /**
+   * The upgrade panel of the selected weapon: its two paths side by side,
+   * every card of both. Per card: bought / the one you can buy now (a box,
+   * same double click as the weapons) / locked (shown dimmed, with the price
+   * it will have) / not written yet. After you take a path, the other
+   * column is "dropped" (shown, but closed).
+   */
   function buildCards(player: PlayerState): void {
     for (const r of cardRows) cancelConfirm(r);
-    upList.replaceChildren();
+    upPaths.replaceChildren();
     cardRows = [];
     cardsBuiltFor = cardsSignature(player);
     if (selected === null) return;
@@ -472,18 +531,39 @@ export function createShopMenu(options: { onCloseClick: () => void }): ShopMenu 
     const level = upgradeLevel(player, w);
     const price = upgradePrice(player, w);
     const offer = upgradeOffer(player, w);
+    const chosen = chosenPath(player, w);
     upTitle.textContent = `Potenzia: ${WEAPON_NAMES[w]}`;
     // The level as pips: filled = cards bought, empty = still to buy.
     upPips.textContent = '◆'.repeat(level) + '◇'.repeat(Math.max(0, tuning.upgradeMaxLevel - level));
-    upNote.hidden = price === null || offer.length === 0; // "choose one" only when there's something to choose
-    if (price === null || offer.length === 0) {
-      const note = document.createElement('div');
-      note.className = 'shop-maxed';
-      note.textContent = price === null ? MAXED : NOTHING_LEFT;
-      upList.append(note);
-      return;
-    }
-    cardRows = offer.map((card) => makeRow(upList, card, w, CARD_TEXT[card], price, true));
+    upNote.textContent =
+      price === null ? MAXED
+      : chosen === null ? NOTE_CHOOSE
+      : offer.length === 0 ? NOTE_SOON
+      : NOTE_NEXT;
+
+    PATHS[w].forEach((path, i) => {
+      const col = document.createElement('div');
+      col.className = 'shop-path';
+      col.classList.toggle('chosen', chosen === i);
+      col.classList.toggle('dropped', chosen !== null && chosen !== i);
+      const head = document.createElement('div');
+      head.className = 'shop-path-head';
+      head.innerHTML = '<span class="shop-path-name"></span><span class="shop-path-tagline"></span>';
+      head.querySelector('.shop-path-name')!.textContent = PATH_TEXT[w][i].name;
+      head.querySelector('.shop-path-tagline')!.textContent =
+        chosen === i ? 'IL TUO SENTIERO' : chosen !== null ? 'CHIUSO' : PATH_TEXT[w][i].tagline;
+      col.append(head);
+      path.cards.forEach((card, tier) => {
+        if (card === null) return makeTier(col, 'soon', tier, null, 0);
+        if (player.cards[w].includes(card)) return makeTier(col, 'bought', tier, card, 0);
+        if (price !== null && offer.includes(card)) {
+          const text = { name: `${ROMAN[tier]} · ${CARD_TEXT[card].name}`, desc: CARD_TEXT[card].desc };
+          return void cardRows.push(makeRow(col, card, w, text, price, true));
+        }
+        makeTier(col, 'locked', tier, card, upgradePriceAt(tier));
+      });
+      upPaths.append(col);
+    });
   }
 
   /** Every frame: prices in red, "POTENZIA" on your weapons, which one is selected. */

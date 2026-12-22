@@ -425,15 +425,13 @@ export const tuning = {
   shovelPrice: 400,
   /** Price of the lasso (key 5 and F: you carry one melee weapon, buying it replaces the shovel). */
   lassoPrice: 400,
-  // --- Weapon upgrades: decks of cards at the armory (see upgrades.ts) ---
+  // --- Weapon upgrades: two paths of cards per weapon at the armory (see upgrades.ts) ---
   /** Price of a weapon's first card, in vildenaro. */
   upgradeBasePrice: 500,
   /** Every card bought makes the next one of the same weapon this many times dearer (500, 1000, 2000). */
   upgradePriceGrowth: 2,
   /** Cards a weapon can take at most. */
   upgradeMaxLevel: 3,
-  /** Cards drawn on the counter to choose from. */
-  upgradeOfferSize: 2,
   // --- The Forge (docs/DESIGN.md §6d): Damned Iron → a reinforced gun ---
   /**
    * Damage of a reinforced gun (forge level 1), times the plain one. ×2 like

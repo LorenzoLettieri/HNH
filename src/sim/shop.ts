@@ -25,7 +25,7 @@ export type ShopItemId = GearId;
 
 /**
  * Anything the command can ask to buy: a weapon from the catalog, or an
- * upgrade card from a weapon's deck (upgrades.ts). The ids never overlap.
+ * upgrade card from a weapon's paths (upgrades.ts). The ids never overlap.
  */
 export type PurchaseId = ShopItemId | CardId;
 
@@ -140,9 +140,10 @@ function swapMelee(p: PlayerState, id: MeleeId, events: SimEvent[]): void {
 
 /**
  * Buying an upgrade card. Same checks as a weapon, plus the card-specific
- * ones: the weapon must be yours, and the card must be ON THE COUNTER right
- * now (one of the cards drawn for you). Otherwise a client could ask for any
- * card it likes: "is it in the offer?" is the server's question, not the panel's.
+ * ones: the weapon must be yours, and the card must be BUYABLE right now
+ * (the first card of a path if you haven't chosen, else the next of your path).
+ * Otherwise a client could ask for any card it likes: "is it in the offer?"
+ * is the server's question, not the panel's.
  */
 function buyCard(p: PlayerState, id: CardId, world: World, events: SimEvent[]): void {
   const weapon = CARDS[id].weapon;
@@ -155,6 +156,6 @@ function buyCard(p: PlayerState, id: CardId, world: World, events: SimEvent[]): 
   if (!canAfford(p, price)) return void events.push({ type: 'purchaseFailed', item: id, reason: 'money' });
 
   p.money -= price;
-  p.cards[weapon].push(id); // the level goes up, and with it the next offer changes
+  p.cards[weapon].push(id); // the level goes up, and with it the next card of the path
   events.push({ type: 'purchase', item: id, price });
 }

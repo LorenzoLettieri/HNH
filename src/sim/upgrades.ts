@@ -1,21 +1,17 @@
-// Weapon upgrades (docs/DESIGN.md §6c): every weapon has a DECK of cards; at
-// the armory the counter shows a few of them drawn at random, you buy one,
-// it's yours until you die. Pure simulation, like the shop: one day the
-// server decides what you were offered and what you bought.
+// Weapon upgrades (docs/DESIGN.md §6c): every weapon has TWO upgrade PATHS of
+// up to three cards each. At the armory you see both in full; the first card
+// you buy picks the path (the other is closed for the rest of the life), then
+// you buy the path's cards in order, tier 1 → 2 → 3. They're yours until you
+// die. Pure simulation, like the shop: one day the server decides what you
+// bought.
 //
-// The draw is NOT taken from the game's shared random stream (game.rng).
-// That stream moves every time an enemy spawns, so "what's on the counter"
-// would depend on when you walk in: reopening the shop would show other
-// cards (a free reroll). Instead the offer is a pure FUNCTION of a few
-// numbers: the player's card seed (rolled once per game), which weapon, and
-// how many cards it already has. Same numbers → same offer, every time you
-// ask; nothing to store, nothing to keep in sync. Buying a card changes the
-// level, and so the next offer. (Same idea as a URL hash or an ETag: derive
-// it from the data instead of storing it.)
+// Nothing is random any more, and nothing about the path is stored: the path
+// you took is DERIVED from the cards you own (the first card says which
+// path it belongs to). Same idea as a URL hash or an ETag: derive it from the
+// data instead of keeping a second copy that can go out of sync.
 import { tuning } from './config';
 import type { PlayerState } from './player';
-import { randomInt, seedFrom } from './random';
-import { GEAR, type GearId } from './weapon';
+import type { GearId } from './weapon';
 
 /**
  * Every card of every deck. A card belongs to ONE weapon (see CARDS), so its
@@ -72,15 +68,8 @@ export type CardId =
   | 'napalmTrail';
 
 export interface CardInfo {
-  /** The weapon (or gear: the shovel) whose deck it's in. */
+  /** The weapon (or gear: the shovel) whose paths it's in. */
   weapon: GearId;
-  /**
-   * Cards that can't live with this one (they contradict each other): once
-   * you take one, the others leave the deck. Written on ONE of the two is
-   * enough, the check goes both ways (see `excluded`). A list: Razzo
-   * contradicts two cards at once.
-   */
-  excludes?: CardId[];
 }
 
 export const CARDS: Record<CardId, CardInfo> = {
@@ -104,7 +93,7 @@ export const CARDS: Record<CardId, CardInfo> = {
   /** Fiato di drago: the pellets set enemies on fire (burnTicks, see status.ts). */
   dragonBreath: { weapon: 'shotgun' },
   /** Mulo: double recoil on you, a huge shotgun jump. Can't live with Calcio di piombo (no recoil). */
-  mule: { weapon: 'shotgun', excludes: ['leadStock'] },
+  mule: { weapon: 'shotgun' },
   /** Calcio di piombo: no recoil, double knockback; thrown into a wall, an enemy takes damage (status.ts). */
   leadStock: { weapon: 'shotgun' },
   /** Bruciapelo fortunato: a point-blank kill puts the shell back in the barrel. */
@@ -140,9 +129,9 @@ export const CARDS: Record<CardId, CardInfo> = {
   /** Rimbalzo infernale: every bounce adds hellBounceBonus to the blast's damage, up to hellBounceMax bounces. */
   hellBounce: { weapon: 'dynamite' },
   /** Appiccicosa: the stick sticks where it first touches the level, and waits for its fuse (stepDynamite). */
-  sticky: { weapon: 'dynamite', excludes: ['hellBounce'] },
+  sticky: { weapon: 'dynamite' },
   /** Razzo: flies straight and fast for rocketTime, blows up on ANY contact (floor too); a stronger dynamite jump. */
-  rocket: { weapon: 'dynamite', excludes: ['sticky', 'hellBounce'] },
+  rocket: { weapon: 'dynamite' },
   /** A grappolo: the blast throws clusterCount mini sticks around, which blow up a moment later (stepDynamite). */
   cluster: { weapon: 'dynamite' },
 
@@ -173,16 +162,50 @@ export const CARDS: Record<CardId, CardInfo> = {
   napalmTrail: { weapon: 'lasso' },
 };
 
-/** Is this card out of the deck because you took one that excludes it (or that it excludes)? */
-function excluded(p: PlayerState, id: CardId): boolean {
-  const taken = p.cards[CARDS[id].weapon];
-  return taken.some((t) => CARDS[t].excludes?.includes(id) || CARDS[id].excludes?.includes(t));
+/**
+ * A path: up to three cards, bought in order (tier 1, 2, 3). `null` = a
+ * card that's planned but not written yet: the panel shows "IN ARRIVO" and
+ * the path stops there. (Names and descriptions are the UI's words:
+ * PATH_TEXT and CARD_TEXT in shopMenu.ts.)
+ */
+export interface UpgradePath {
+  cards: readonly (CardId | null)[];
 }
 
-/** The deck of a weapon: every card that belongs to it, in a fixed order (the draw shuffles a copy). */
-export function deckOf(weapon: GearId): CardId[] {
-  return (Object.keys(CARDS) as CardId[]).filter((id) => CARDS[id].weapon === weapon);
-}
+/**
+ * The two paths of every weapon (docs/DESIGN.md §6c). Cards that are in no
+ * path can't be bought any more (they're still in CARDS, so their effect
+ * code keeps compiling, until we delete them for good).
+ * For now the missing cards sit at the END of a path, so every card that
+ * exists can be bought and tried; when one gets written it goes in its
+ * final tier.
+ */
+export const PATHS: Record<GearId, readonly [UpgradePath, UpgradePath]> = {
+  revolver: [
+    { cards: ['quickHand', 'lastShot', null] }, // Dead Eye
+    { cards: ['riderShot', 'ricochet', null] }, // Cavaliere
+  ],
+  shotgun: [
+    { cards: ['mule', 'doubleBang', null] }, // Mulo
+    { cards: ['leadStock', 'groupPush', 'dragonBreath'] }, // Spazzaneve
+  ],
+  rifle: [
+    { cards: ['hawkEye', 'mark', 'duelist'] }, // Cecchino
+    { cards: ['gunslingerLever', 'piercing', null] }, // Leva
+  ],
+  dynamite: [
+    { cards: ['rocket', null, null] }, // Razzo
+    { cards: ['sticky', 'cluster', null] }, // Mina
+  ],
+  shovel: [
+    { cards: ['pogo', 'skySlam', null] }, // Cielo
+    { cards: ['momentum', 'slideSweep', null] }, // Terra
+  ],
+  lasso: [
+    { cards: ['slingshot', 'bootArrival', 'napalmTrail'] }, // Rampino
+    { cards: ['doubleLoop', 'slamYank', 'hotRope'] }, // Cappio
+  ],
+};
 
 /** Every weapon with no cards: the starting state (and after death). */
 export function noCards(): Record<GearId, CardId[]> {
@@ -200,33 +223,41 @@ export function upgradeLevel(p: PlayerState, weapon: GearId): number {
 }
 
 /**
- * Price of the NEXT card of a weapon, or null if it can't take more.
- * Grows at every level (Pack-a-Punch style): base × growth^level.
+ * The path you took on this weapon (0 or 1), or null if you haven't bought
+ * anything yet. Derived: the path that holds your first card.
  */
-export function upgradePrice(p: PlayerState, weapon: GearId): number | null {
-  const level = upgradeLevel(p, weapon);
-  if (level >= tuning.upgradeMaxLevel) return null;
+export function chosenPath(p: PlayerState, weapon: GearId): 0 | 1 | null {
+  const first = p.cards[weapon][0];
+  if (first === undefined) return null;
+  return PATHS[weapon][0].cards.includes(first) ? 0 : 1;
+}
+
+/** Price of the card you buy when the weapon is at `level` (Pack-a-Punch style: base × growth^level). */
+export function upgradePriceAt(level: number): number {
   return Math.round(tuning.upgradeBasePrice * Math.pow(tuning.upgradePriceGrowth, level));
 }
 
+/** Price of the NEXT card of a weapon, or null if it can't take more. */
+export function upgradePrice(p: PlayerState, weapon: GearId): number | null {
+  const level = upgradeLevel(p, weapon);
+  if (level >= tuning.upgradeMaxLevel) return null;
+  return upgradePriceAt(level);
+}
+
 /**
- * The cards on the counter for a weapon right now. Up to upgradeOfferSize,
- * fewer if the deck is running out, none if the weapon is maxed out.
- *
- * How: the cards still in the deck, shuffled with a generator seeded from
- * (card seed, weapon, level), and the first few taken. The shuffle is a
- * PARTIAL Fisher-Yates: for each position, swap in a random card from the
- * rest; stop once the positions we need are filled. Every card has the same
- * chance to end up in each position (a naive "sort by random" doesn't).
+ * The cards you can buy RIGHT NOW on a weapon (shop.ts refuses anything else):
+ * - nothing bought yet: the first card of each path (that's the choice);
+ * - a path taken: the next card of that path, if it's written;
+ * - nothing when the weapon is maxed out.
  */
 export function upgradeOffer(p: PlayerState, weapon: GearId): CardId[] {
   if (upgradePrice(p, weapon) === null) return [];
-  const left = deckOf(weapon).filter((id) => !p.cards[weapon].includes(id) && !excluded(p, id));
-  const rng = { rng: seedFrom(p.cardSeed, GEAR.indexOf(weapon), upgradeLevel(p, weapon)) };
-  const count = Math.min(tuning.upgradeOfferSize, left.length);
-  for (let i = 0; i < count; i++) {
-    const j = i + randomInt(rng, left.length - i);
-    [left[i], left[j]] = [left[j], left[i]];
-  }
-  return left.slice(0, count);
+  const chosen = chosenPath(p, weapon);
+  const level = upgradeLevel(p, weapon);
+  const next = (path: UpgradePath, tier: number): CardId[] => {
+    const card = path.cards[tier];
+    return card ? [card] : [];
+  };
+  if (chosen === null) return PATHS[weapon].flatMap((path) => next(path, 0));
+  return next(PATHS[weapon][chosen], level);
 }

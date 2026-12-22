@@ -227,7 +227,6 @@ export function createDebugPanel(options: {
   shop.number(tuning, 'upgradeBasePrice', 0, 3000, 50);
   shop.number(tuning, 'upgradePriceGrowth', 1, 4, 0.1);
   shop.number(tuning, 'upgradeMaxLevel', 0, 6, 1);
-  shop.number(tuning, 'upgradeOfferSize', 1, 5, 1);
   shop.number(tuning, 'undertakerExtraRounds', 0, 6, 1);
   shop.number(tuning, 'fastCylinderReloadScale', 0.2, 1, 0.01);
   shop.number(tuning, 'slideReloadInterval', 0.05, 1, 0.01);

@@ -637,7 +637,7 @@
       /* The upgrade panel (src/render/shopMenu.ts): to the LEFT of the shop, same frame,
          the cards on the selected weapon's counter (src/sim/upgrades.ts). */
       #shop-upgrades {
-        position: fixed; right: calc(4vw + 418px); top: 50%; transform: translateY(-50%); width: 340px;
+        position: fixed; right: calc(4vw + 418px); top: 50%; transform: translateY(-50%); width: min(660px, calc(92vw - 440px));
         box-sizing: border-box; padding: 16px 20px; z-index: 4; color: #e0c890; font: 15px Georgia, serif;
         background: rgba(28, 12, 6, 0.93); border: 3px solid #9a7434; box-shadow: 0 0 0 3px #120604, 6px 8px 0 3px #000;
         max-height: 92vh; overflow-y: auto; animation: shop-upgrades-in 0.15s ease-out;
@@ -648,6 +648,26 @@
       #shop-upgrades-title { margin: 0; font: 20px 'Rye', Georgia, serif; letter-spacing: 2px; color: #d8a838; text-shadow: 2px 2px 0 #000; }
       #shop-upgrades-pips { font: 15px monospace; letter-spacing: 3px; color: #f0d878; } /* level: filled = bought */
       #shop-upgrades-note { margin: 6px 0 2px; font-style: italic; font-size: 13px; color: #a89070; }
+      /* The two paths side by side. A tier is one of: bought (gold), the next one (a .shop-item box,
+         the button), locked (dimmed but readable, with its price), not written yet (dashed). */
+      #shop-upgrades-paths { display: flex; gap: 14px; margin-top: 6px; }
+      .shop-path { flex: 1; min-width: 0; transition: opacity 0.2s; }
+      .shop-path.dropped { opacity: 0.35; filter: grayscale(0.8); }
+      .shop-path-head { padding: 6px 0 2px; border-bottom: 2px solid #5a3a20; }
+      .shop-path.chosen .shop-path-head { border-bottom-color: #f0d878; }
+      .shop-path-name { display: block; font: 18px 'Rye', Georgia, serif; letter-spacing: 2px; color: #f0d8a0; }
+      .shop-path-tagline { display: block; font-size: 12px; font-style: italic; color: #a89070; }
+      .shop-path.chosen .shop-path-tagline { color: #f0d878; font-style: normal; letter-spacing: 1px; }
+      .shop-path .shop-item { margin: 8px 0; min-height: 0; }
+      .path-tier { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; padding: 8px 12px; border: 2px solid #3a2414; background: rgba(42, 24, 16, 0.5); }
+      .path-tier-num { min-width: 20px; font: 15px 'Rye', Georgia, serif; color: #8a7a62; }
+      .path-tier .shop-item-name { color: #b8a478; font-size: 15px; }
+      .path-tier .shop-item-desc { color: #7a6a52; }
+      .path-tier-price { font: 15px 'Rye', Georgia, serif; color: #8a7a62; }
+      .path-tier.bought { border-color: #9a7434; background: rgba(90, 58, 20, 0.35); }
+      .path-tier.bought .shop-item-name, .path-tier.bought .path-tier-num, .path-tier.bought .path-tier-price { color: #f0d878; }
+      .path-tier.bought .shop-item-desc { color: #c8b080; }
+      .path-tier.soon { border-style: dashed; opacity: 0.6; }
       .shop-maxed { margin: 10px 0; font-style: italic; font-size: 14px; color: #8a7a62; }
       .shop-item.confirming { background: #5a2a14; border-color: #f0d878; }
       .shop-item.confirming .shop-item-face { display: none; }
@@ -711,8 +731,8 @@
     </div>
     <div id="shop-upgrades" hidden>
       <div id="shop-upgrades-head"><h3 id="shop-upgrades-title"></h3><span id="shop-upgrades-pips"></span></div>
-      <div id="shop-upgrades-note">Scegli un potenziamento. Il prossimo coster&agrave; di pi&ugrave;.</div>
-      <div id="shop-upgrades-cards"></div>
+      <div id="shop-upgrades-note"></div>
+      <div id="shop-upgrades-paths"></div>
     </div>
     <div id="loading">
       <h1 id="loading-title">HIGH NOON HELL</h1>

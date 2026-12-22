@@ -1029,6 +1029,30 @@ futuro **poligono di tiro / tutorial**.
 
 ## 6c. Potenziamenti delle armi [DECISO il sistema, PROPOSTO il dettaglio]
 
+> **[CAMBIATO dicembre 2026] Niente più mazzi casuali: due sentieri fissi per arma.** Le carte pescate a caso non
+> si comprava nessuno (quasi tutte moltiplicatori, non verbi nuovi). Ora ogni arma ha **2 sentieri da 3 carte**
+> (tier I → II → III) sempre visibili per intero all'armeria; **la prima carta scelta chiude l'altro sentiero**
+> fino alla morte. Regole per ogni carta: si sente nei primi 10 secondi, **cambia il verbo dell'arma** (non un
+> numero), ogni carta moltiplica la precedente, il tier III si racconta agli amici. Sentieri (le **carte nuove** sono
+> ancora da scrivere, in `PATHS` di `src/sim/upgrades.ts` sono `null` = "In arrivo"):
+> - **Revolver**: *Dead Eye* (Mano lesta → **Dead Eye**: la raffica aggancia fino a 8 nemici → Ultimo colpo) ·
+>   *Cavaliere* (Colpo da cavaliere → **Ricochet a catena** (4 rimbalzi) → **Angelo della morte**: dopo un wall jump
+>   ogni colpo è critico e il tamburo è infinito)
+> - **Doppietta**: *Mulo* (Mulo → Doppio botto → **Rampa di piombo**: lo sparo sul pavimento esplode) ·
+>   *Spazzaneve* (Calcio di piombo → Spinta di gruppo → **Rosata ardente**: chi muore bruciando esplode)
+> - **Carabina**: *Cecchino* (Occhio di falco (+ quickscope) → **Condanna** (5 marchi collegati) → Colpo del boia) ·
+>   *Leva* (Leva da pistolero → Perforante (**attraversa anche i muri sottili**) → **Leva lampo**: ogni kill azzera la leva)
+> - **Lancia-dinamite**: *Razzo* (Razzo → **Salva** di 3 razzi → **Razzo guidato**) ·
+>   *Mina* (Appiccicosa (anche ai nemici) → **Detonatore** → **Reazione a catena** + A grappolo)
+> - **Badile**: *Cielo* (Pogo → Schianto dal cielo → **Catena aerea**) · *Terra* (Slancio → Spazzata in scivolata → **Onda di slancio**)
+> - **Lazo**: *Rampino* (Fionda → Arrivo di stivale → Scia Napalm) · *Cappio* (**Laccio multiplo** (4) → Strattone che schianta → Corda rovente)
+>
+> Tagliate: Tamburo veloce, Tamburo del becchino, Ricarica in scivolata, Canne lunghe, Bruciapelo fortunato, Volo di piombo,
+> Pallini rimbalzanti, Quickscope (assorbita), Due alla volta, Miccia corta, Botte di polvere, Rimbalzo infernale (parcheggiata:
+> si esclude con Razzo e Appiccicosa, forse un terzo sentiero), Parata (la fa già il drink Bobby), Rampino lungo. Il
+> rimescolamento a pagamento non esiste più. La descrizione che segue è **quella vecchia** (mazzi casuali), buona per
+> sapere cosa fa ogni carta.
+
 **Come funziona**
 - All'**armeria**, per ogni arma che possiedi c'è "Potenzia". Il bancone mostra **2 carte pescate a caso**
   dal **mazzo di quell'arma**: ne compri una. Il prezzo **sale a ogni livello** dell'arma (come il
