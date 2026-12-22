@@ -602,7 +602,7 @@ renderer.setAnimationLoop((now: number) => {
   camera.rotation.x = view.pitch + viewKick; // the punch is only visual: aim is unaffected
   camera.rotation.y = view.yaw;
   const eye = updateCameraFeel(camera, player, dt);
-  footsteps.update(events, player); // a step every time the bob's phase passes a footfall
+  footsteps.update(events, player, view.yaw); // a step every time the bob's phase passes a footfall
   controlSettings.lookScale = lookScale(camera); // zoomed in: slower mouse
   // Aimed down the sights the crosshair goes away: the sights ARE the crosshair.
   crosshair.style.opacity = adsAmount(player) > 0.6 ? '0' : '';

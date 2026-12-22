@@ -1,4 +1,6 @@
-// Footsteps: a step sound every time the view bob's foot touches the ground.
+// Footsteps, and every other time a boot meets the world: a step sound every
+// time the view bob's foot touches the ground, the push-off of a jump, the
+// kick of a wall jump, the landing.
 //
 // THE SYNC: we don't run a separate timer for the steps. The camera feel
 // already has the STEP PHASE φ (cameraFeel.ts: a footfall every π, the
@@ -14,13 +16,19 @@
 // World.ground) decide. The box's `look` (its texture) becomes one of four
 // sounds: dirt, stone, wood, metal (SURFACE_OF below).
 //
+// THE WALL of a wall jump: the event carries the wall's normal (nx, nz,
+// pointing at you). A point just behind you along −normal, at chest height,
+// is inside the wall's box: that box's look is the material. The same normal
+// says which SIDE the kick comes from: dot product with the view's "right"
+// (+1 = the wall was on your right, the sound comes from the right).
+//
 // Purely cosmetic: it reads the world and the player, it changes nothing.
 import type { SimEvent } from '../sim/events';
 import type { PlayerState } from '../sim/player';
 import type { Box, World } from '../sim/world';
 import { surfaceAt } from '../sim/world';
 import { TICK_DT, tuning } from '../sim/config';
-import { playFootstep, type FootSurface } from '../audio/sfx';
+import { playFootstep, playJump, playWallJump, type FootSurface } from '../audio/sfx';
 import { alignStep, stepPhase } from './cameraFeel';
 
 /** Below this ground speed (m/s) no steps: standing, or just nudging. */
@@ -38,6 +46,23 @@ const HEAVY_DROP = 1.5;
 const FOOT_PAN = 0.15;
 /** How far above or below the feet a box's top still counts as "under you", meters. */
 const FEET_REACH = 0.15;
+/**
+ * A jump: the event comes one tick (or a few, in a long frame) after you left
+ * the ground, so the floor can already be this far below the feet, meters.
+ */
+const JUMP_REACH = 0.6;
+/** Jump and wall jump volumes (a wall jump is a kick: louder than a step). */
+const JUMP_VOLUME = 0.6;
+const WALL_JUMP_VOLUME = 0.85;
+/** How far to the side the wall kick sounds (-1..1 at most). */
+const WALL_PAN = 0.6;
+/**
+ * Where to look for the wall: these distances behind the body's edge (the wall
+ * can be up to wallJumpReach away, and the kick has already pushed you a few
+ * cm off it), at these heights above the feet, meters. Nearest first.
+ */
+const WALL_PROBE = [0.1, 0.3, 0.5, 0.7];
+const WALL_PROBE_HEIGHT = [1.0, 0.4, 1.5];
 
 /** Which sound each texture makes under a boot. */
 const SURFACE_OF: Record<NonNullable<Box['look']>, FootSurface> = {
@@ -66,15 +91,18 @@ const SURFACE_OF: Record<NonNullable<Box['look']>, FootSurface> = {
 export function createFootsteps(world: World) {
   let lastHalf = Math.floor(stepPhase() / Math.PI);
 
-  /** The sound of what's under the player's feet. */
-  function surfaceUnder(p: PlayerState): FootSurface {
+  /**
+   * The sound of what's under the player's feet: the highest top from `below`
+   * meters under the feet to FEET_REACH above them.
+   */
+  function surfaceUnder(p: PlayerState, below = FEET_REACH): FootSurface {
     const r = tuning.playerRadius;
     let best: Box | null = null;
     let bestTop = -Infinity;
     for (const b of world.boxes) {
       if (p.x < b.minX - r || p.x > b.maxX + r || p.z < b.minZ - r || p.z > b.maxZ + r) continue;
       const top = surfaceAt(b, p.x, p.z, r);
-      if (Math.abs(top - p.y) <= FEET_REACH && top > bestTop) {
+      if (top >= p.y - below && top <= p.y + FEET_REACH && top > bestTop) {
         best = b;
         bestTop = top;
       }
@@ -91,6 +119,24 @@ export function createFootsteps(world: World) {
     return SURFACE_OF[best.look];
   }
 
+  /** The sound of the wall behind −normal (the one you just kicked off). */
+  function wallSurface(p: PlayerState, nx: number, nz: number): FootSurface {
+    // A few depths and heights: the wall may be a low fence or a tall house with a window cut in it.
+    for (const depth of WALL_PROBE) {
+      const x = p.x - nx * (tuning.playerRadius + depth);
+      const z = p.z - nz * (tuning.playerRadius + depth);
+      for (const h of WALL_PROBE_HEIGHT) {
+        const y = p.y + h;
+        for (const b of world.boxes) {
+          if (x >= b.minX && x <= b.maxX && y >= b.minY && y <= b.maxY && z >= b.minZ && z <= b.maxZ) {
+            return b.look ? SURFACE_OF[b.look] : 'wood';
+          }
+        }
+      }
+    }
+    return 'wood';
+  }
+
   function step(p: PlayerState, heavy: boolean): void {
     const speed = Math.hypot(p.vx, p.vz);
     let volume = STEP_VOLUME * Math.max(MIN_VOLUME, Math.min(1, speed / tuning.maxGroundSpeed));
@@ -103,9 +149,17 @@ export function createFootsteps(world: World) {
 
   return {
     /** Every frame, after updateCameraFeel (the phase has moved on). */
-    update(events: SimEvent[], p: PlayerState): void {
+    update(events: SimEvent[], p: PlayerState, yaw: number): void {
       // A landing: both feet at once, and the steps restart from here.
       for (const e of events) {
+        if (e.type === 'jump') {
+          playJump(surfaceUnder(p, JUMP_REACH), e.slide ? 'slide' : e.hop ? 'hop' : 'jump', JUMP_VOLUME);
+        }
+        if (e.type === 'wallJump') {
+          // The wall is on the side of −normal; "right" of the view = (cos yaw, −sin yaw).
+          const side = -e.nx * Math.cos(yaw) + e.nz * Math.sin(yaw);
+          playWallJump(wallSurface(p, e.nx, e.nz), side * WALL_PAN, WALL_JUMP_VOLUME);
+        }
         if (e.type === 'land' && e.airTicks * TICK_DT >= LAND_MIN_AIR) {
           alignStep();
           step(p, e.drop >= HEAVY_DROP);

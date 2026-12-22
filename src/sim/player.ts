@@ -412,7 +412,7 @@ export function stepPlayer(p: PlayerState, cmd: InputCommand, world: World, dt: 
     // crow's jump is kept for when there's no wall.
     const wall = p.wallJumpsLeft > 0 && p.wallJumpCooldownTicks === 0 && tryWallJump(p, world);
     if (wall) {
-      events.push({ type: 'wallJump', left: p.wallJumpsLeft });
+      events.push({ type: 'wallJump', left: p.wallJumpsLeft, nx: wall.nx, nz: wall.nz });
       p.wallJumpShot = true;
       p.angelAir = hasCard(p, 'angel'); // card "Angelo della morte"
     } else if (p.airJumpsLeft > 0 && jumpPressed && !landingSoon(p, world)) {
@@ -537,10 +537,11 @@ function updateCrouchAndSlide(p: PlayerState, crouchHeld: boolean, world: World)
  * Apex-style wall jump: a strong kick UP, a small push away from the wall,
  * and a speed boost ALONG the wall in the direction you're looking.
  * Run along a wall, jump, and you're launched forward and up.
+ * Returns the wall's normal (null = no wall in reach, no jump).
  */
-function tryWallJump(p: PlayerState, world: World): boolean {
+function tryWallJump(p: PlayerState, world: World): { nx: number; nz: number } | null {
   const wall = findWall(p, tuning.playerRadius, currentHeight(p), tuning.wallJumpReach, world.boxes);
-  if (!wall) return false;
+  if (!wall) return null;
 
   // 1. Remove the part of our velocity going INTO the wall (dot product with
   //    the normal): we keep only the motion parallel to the wall.
@@ -574,7 +575,7 @@ function tryWallJump(p: PlayerState, world: World): boolean {
   p.wallJumpsLeft--;
   p.wallJumpCooldownTicks = secondsToTicks(tuning.wallJumpCooldown);
   p.jumpBufferTicks = 0;
-  return true;
+  return wall;
 }
 
 /**

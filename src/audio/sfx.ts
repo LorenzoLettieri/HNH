@@ -620,36 +620,126 @@ const SPUR_VOLUME = 0.22;
 export function playFootstep(surface: FootSurface, volume: number, pan: number, heavy: boolean): void {
   const out = placeSound({ volume: volume * (heavy ? 1.3 : 1), pan });
   if (!out) return;
-  const vary = () => 0.92 + Math.random() * 0.16;
   const low = heavy ? 0.75 : 1; // a landing sounds deeper
   const HEEL_TOE = heavy ? 0.012 : 0.028;
-  for (const [start, part] of [[0, 1], [HEEL_TOE, 0.55]] as const) {
-    switch (surface) {
-      case 'dirt':
-        thump({ out, start, duration: 0.09, volume: 0.5 * part, from: 130 * low * vary(), to: 55 });
-        noiseBurst({ out, start, duration: 0.1, volume: 0.35 * part, filter: 'lowpass', frequency: 900 * vary(), frequencyEnd: 250 });
-        noiseBurst({ out, start: start + 0.01, duration: 0.05, volume: 0.08 * part, filter: 'bandpass', frequency: 3200 * vary(), q: 1.5 });
-        break;
-      case 'stone':
-        thump({ out, start, duration: 0.05, volume: 0.4 * part, from: 190 * low * vary(), to: 90 });
-        noiseBurst({ out, start, duration: 0.035, volume: 0.35 * part, filter: 'bandpass', frequency: 2600 * vary(), q: 2.5 });
-        break;
-      case 'wood':
-        thump({ out, start, duration: 0.11, volume: 0.55 * part, from: 210 * low * vary(), to: 150 });
-        noiseBurst({ out, start, duration: 0.08, volume: 0.3 * part, filter: 'bandpass', frequency: 850 * vary(), q: 4 });
-        break;
-      case 'metal':
-        thump({ out, start, duration: 0.06, volume: 0.35 * part, from: 160 * low * vary(), to: 80 });
-        noiseBurst({ out, start, duration: 0.05, volume: 0.2 * part, filter: 'bandpass', frequency: 3500 * vary(), q: 3 });
-        if (part === 1) ring(420 * low * vary(), heavy ? 0.35 : 0.18, 0.12, out);
-        break;
-    }
+  bootContact(out, surface, 0, 1, low);
+  bootContact(out, surface, HEEL_TOE, 0.55, low);
+  spurs(out, 1);
+}
+
+/** A few % up or down at random: identical sounds in a row sound like a machine. */
+function vary(): number {
+  return 0.92 + Math.random() * 0.16;
+}
+
+/**
+ * One contact of a boot with a surface, `part` = how hard (1 = full), `low` =
+ * pitch scale (< 1 = deeper). The recipes of playFootstep's comment; the jump
+ * and the wall jump reuse them, harder.
+ */
+function bootContact(out: AudioNode, surface: FootSurface, start: number, part: number, low: number): void {
+  switch (surface) {
+    case 'dirt':
+      thump({ out, start, duration: 0.09, volume: 0.5 * part, from: 130 * low * vary(), to: 55 });
+      noiseBurst({ out, start, duration: 0.1, volume: 0.35 * part, filter: 'lowpass', frequency: 900 * vary(), frequencyEnd: 250 });
+      noiseBurst({ out, start: start + 0.01, duration: 0.05, volume: 0.08 * part, filter: 'bandpass', frequency: 3200 * vary(), q: 1.5 });
+      break;
+    case 'stone':
+      thump({ out, start, duration: 0.05, volume: 0.4 * part, from: 190 * low * vary(), to: 90 });
+      noiseBurst({ out, start, duration: 0.035, volume: 0.35 * part, filter: 'bandpass', frequency: 2600 * vary(), q: 2.5 });
+      break;
+    case 'wood':
+      thump({ out, start, duration: 0.11, volume: 0.55 * part, from: 210 * low * vary(), to: 150 });
+      noiseBurst({ out, start, duration: 0.08, volume: 0.3 * part, filter: 'bandpass', frequency: 850 * vary(), q: 4 });
+      break;
+    case 'metal':
+      thump({ out, start, duration: 0.06, volume: 0.35 * part, from: 160 * low * vary(), to: 80 });
+      noiseBurst({ out, start, duration: 0.05, volume: 0.2 * part, filter: 'bandpass', frequency: 3500 * vary(), q: 3 });
+      if (part >= 1) ring(420 * low * vary(), low < 1 ? 0.35 : 0.18, 0.12 * part, out);
+      break;
   }
-  // The spurs: two little rings, slightly out of step with each other.
-  if (SPUR_VOLUME > 0) {
-    ring(3300 * vary(), 0.12, 0.05 * SPUR_VOLUME * 4, out);
-    ring(4100 * vary(), 0.09, 0.03 * SPUR_VOLUME * 4, out);
+}
+
+/** The spurs: two little rings, slightly out of tune with each other. */
+function spurs(out: AudioNode, loud: number): void {
+  if (SPUR_VOLUME <= 0) return;
+  ring(3300 * vary(), 0.12, 0.2 * SPUR_VOLUME * loud, out);
+  ring(4100 * vary(), 0.09, 0.12 * SPUR_VOLUME * loud, out);
+}
+
+/**
+ * A rush of air past your ears: noise through a bandpass filter whose
+ * frequency SLIDES (from → to), with a volume that swells in (`attack` s) and
+ * then dies. The slide is what makes it move: going up reads as "launching",
+ * the swell as something passing by. (noiseBurst only decays: a whoosh that
+ * starts at full volume sounds like a hiss, not like speed.)
+ */
+function airWhoosh(out: AudioNode, start: number, duration: number, from: number, to: number, volume: number, attack: number): void {
+  if (!ctx) return;
+  const t0 = ctx.currentTime + start;
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.Q.value = 1.4;
+  filter.frequency.setValueAtTime(from, t0);
+  filter.frequency.exponentialRampToValueAtTime(to, t0 + duration);
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.exponentialRampToValueAtTime(volume, t0 + attack);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+  src.connect(filter).connect(gain).connect(out);
+  src.start(t0, Math.random() * 0.5, duration + 0.05);
+}
+
+/**
+ * You jumped off the ground: the boot PUSHES OFF (one hard contact with the
+ * surface, a bit higher than a step: the toe, not the heel) and the air rushes
+ * past as you go up. Three flavours you can tell apart by ear:
+ * - 'jump': the full push and a long rising whoosh;
+ * - 'hop' (a bunny hop, right after landing): short and snappy, "tk-fft", so a
+ *   good chain of hops has a rhythm you can hear;
+ * - 'slide' (out of a slide): the scrape cut off by a burst, and the biggest whoosh.
+ */
+export function playJump(surface: FootSurface, kind: 'jump' | 'hop' | 'slide', volume: number): void {
+  const out = placeSound({ volume, pan: 0 });
+  if (!out) return;
+  switch (kind) {
+    case 'jump':
+      bootContact(out, surface, 0, 0.8, 1.1);
+      airWhoosh(out, 0.01, 0.28, 350, 1400, 0.22, 0.06);
+      spurs(out, 0.8);
+      break;
+    case 'hop':
+      bootContact(out, surface, 0, 0.55, 1.25);
+      airWhoosh(out, 0, 0.14, 600, 1800, 0.16, 0.025);
+      break;
+    case 'slide':
+      noiseBurst({ out, duration: 0.07, volume: 0.25, filter: 'bandpass', frequency: 1200 * vary(), frequencyEnd: 500, q: 1.2 }); // the scrape cut off
+      bootContact(out, surface, 0.01, 0.9, 1);
+      airWhoosh(out, 0.02, 0.35, 300, 1600, 0.28, 0.07);
+      spurs(out, 1);
+      break;
   }
+}
+
+/**
+ * A wall jump: the boot SLAMS into the wall (two contacts almost together,
+ * harder and deeper than a step: you're kicking, not walking, on the wall's
+ * material), a low punch you feel more than hear, and a big whoosh going up.
+ * `pan` = which side the wall was on (-1 left .. +1 right): the kick comes from
+ * the wall, the whoosh is in your head (straight to the middle).
+ */
+export function playWallJump(surface: FootSurface, pan: number, volume: number): void {
+  const wall = placeSound({ volume, pan });
+  const air = placeSound({ volume, pan: 0 });
+  if (!wall || !air) return;
+  bootContact(wall, surface, 0, 1.3, 0.85);
+  bootContact(wall, surface, 0.012, 0.7, 0.85);
+  thump({ out: wall, duration: 0.12, volume: 0.45, from: 95 * vary(), to: 40 }); // the weight of the kick
+  noiseBurst({ out: wall, start: 0.005, duration: 0.05, volume: 0.12, filter: 'highpass', frequency: 4000 }); // grit off the wall
+  spurs(wall, 1.4);
+  airWhoosh(air, 0.02, 0.34, 280, 1700, 0.3, 0.05);
 }
 
 /**

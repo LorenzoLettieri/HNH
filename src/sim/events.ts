@@ -97,8 +97,12 @@ export type SimEvent =
   | { type: 'hoofSlam'; x: number; y: number; z: number; radius: number; hits: number }
   /** You jumped off the ground. `hop` = right after landing (bunny hop), `slide` = out of a slide. */
   | { type: 'jump'; hop: boolean; slide: boolean }
-  /** You kicked off a wall. `left` = wall jumps still available before touching the ground. */
-  | { type: 'wallJump'; left: number }
+  /**
+   * You kicked off a wall. `left` = wall jumps still available before touching
+   * the ground; `nx`, `nz` = the wall's normal, pointing away from it (toward
+   * you): the renderer uses it to find the wall and which side it was on.
+   */
+  | { type: 'wallJump'; left: number; nx: number; nz: number }
   /** A steam vent launched you. */
   | { type: 'ventLaunch' }
   /** You touched the ground after `airTicks` ticks in the air. */
