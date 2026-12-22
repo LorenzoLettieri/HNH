@@ -8,7 +8,7 @@ import { secondsToTicks, tuning } from './config';
 import type { AmmoType, GearId, MeleeId, WeaponId } from './weapon';
 import { applyHook, hooked, noHook, type HookState } from './lasso';
 import type { SimEvent } from './events';
-import { noCards, type CardId } from './upgrades';
+import { hasCard, noCards, type CardId } from './upgrades';
 import type { WagerCurse } from './wager';
 import { damageTakenScale, noRelics, type RelicId } from './relics';
 
@@ -184,6 +184,18 @@ export interface PlayerState {
   leadFlightShells: number;
   /** Ticks since you last fired any weapon (card "Duellante"). */
   quietTicks: number;
+  /** Card "Dead Eye": critical hits stored toward the next lock-on burst. */
+  deadEyeCharge: number;
+  /** Card "Dead Eye": the enemies (ids) the burst in progress is locked onto, in order. */
+  deadEyeTargets: number[];
+  /** Card "Angelo della morte": a wall jump lit it; stays on until you touch the ground. */
+  angelAir: boolean;
+  /** Card "Detonatore": was the alternate fire held last tick (a press, not a hold, sets the sticks off). */
+  detonatorPrev: boolean;
+  /** Card "Catena aerea": shovel hits since you left the ground. */
+  airChain: number;
+  /** Card "Condanna": a counter that orders the marks (the oldest goes when a sixth comes). */
+  markSeq: number;
   /** Ticks you've been holding the carbine's aim (0 = not aiming; card "Quickscope"). */
   aimHeldTicks: number;
 
@@ -272,6 +284,12 @@ export function createPlayer(x = 0, y = 0, z = 0): PlayerState {
     curse: null,
     leadFlightShells: 0,
     quietTicks: 0,
+    deadEyeCharge: 0,
+    deadEyeTargets: [],
+    angelAir: false,
+    detonatorPrev: false,
+    airChain: 0,
+    markSeq: 0,
     aimHeldTicks: 0,
     kickTicks: 0,
     kickCooldownTicks: 0,
@@ -396,6 +414,7 @@ export function stepPlayer(p: PlayerState, cmd: InputCommand, world: World, dt: 
     if (wall) {
       events.push({ type: 'wallJump', left: p.wallJumpsLeft });
       p.wallJumpShot = true;
+      p.angelAir = hasCard(p, 'angel'); // card "Angelo della morte"
     } else if (p.airJumpsLeft > 0 && jumpPressed && !landingSoon(p, world)) {
       // Only a NEW press, and not just before landing: that's the bunny
       // hopper's early press, the buffer turns it into a hop on landing.
@@ -465,6 +484,9 @@ export function stepPlayer(p: PlayerState, cmd: InputCommand, world: World, dt: 
     p.airJumpsLeft = hasDrink(p, 'crowWings') ? tuning.crowJumps : 0; // drink: Ali del corvo
     p.wallJumpsLeft = tuning.wallJumpsMax; // touching ground recharges wall jumps
     p.wallJumpShot = false; // ...and the wall jump's shot was missed
+    p.angelAir = false;
+    // Card "Catena aerea": the chain ends one tick AFTER landing (the Sky slam, read on the landing tick, still counts it).
+    if (wasOnGround) p.airChain = 0;
     p.leadFlightShells = 0; // ...and the shotgun jump's shells are spent for good
   }
   if (!landed) p.sliding = false; // slid off a ledge: now we're just falling
@@ -667,6 +689,10 @@ export function respawn(p: PlayerState, world: World): void {
   p.wallJumpShot = false;
   p.leadFlightShells = 0;
   p.quietTicks = 0;
+  p.deadEyeCharge = 0;
+  p.deadEyeTargets = [];
+  p.angelAir = false;
+  p.airChain = 0;
   p.aimHeldTicks = 0;
   p.switchTicks = 0;
   p.kickTicks = 0;

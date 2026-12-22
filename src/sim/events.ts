@@ -233,6 +233,8 @@ export type SimEvent =
   | { type: 'hookRelease'; x: number; y: number; z: number; attached: boolean; sling: boolean }
   /** Card "Pogo": a shovel hit bounced you up. */
   | { type: 'pogo'; x: number; y: number; z: number }
+  /** Card "Onda di slancio": a wave along the ground from (x, z) toward (dx, dz) (a unit vector), `length` long and `width` wide. */
+  | { type: 'momentumWave'; x: number; y: number; z: number; dx: number; dz: number; length: number; width: number }
   /** Card "Schianto dal cielo": the dive started / the shockwave where you landed. */
   | { type: 'skyDive' }
   | { type: 'skySlam'; x: number; y: number; z: number; radius: number; hits: number }

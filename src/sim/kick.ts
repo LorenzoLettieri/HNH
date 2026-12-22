@@ -183,7 +183,10 @@ function landKick(
     stats = { ...stats, angle: tuning.slideSweepAngle, range: stats.range * tuning.slideSweepRangeScale };
   }
   // Read once, before the swing touches anything: the speed you hit with.
-  const power = tool === 'shovel' ? momentumMultiplier(p) : 1;
+  let power = tool === 'shovel' ? momentumMultiplier(p) : 1;
+  // Card "Catena aerea": in the air every shovel hit of the same flight makes the next one harder (×2, ×3, ×4).
+  const chained = tool === 'shovel' && !p.onGround && hasCard(p, 'airChain');
+  if (chained) power = Math.max(power, Math.min(tuning.momentumMaxMultiplier, 2 + p.airChain));
   const dealt = stats.damage * power;
   // Comparing the dot product with cos(angle) instead of computing angles:
   // dot(a, b) = |a|·|b|·cos(angle between them). With unit vectors it IS the
@@ -255,12 +258,45 @@ function landKick(
     if (sweep && !killed && e.type !== 'smith') holdDown(e, tuning.slideSweepStun);
   }
   events.push({ type: 'kickLand', tool, hits, at, power });
+  if (chained && hits > 0) p.airChain++;
+  // Card "Onda di slancio": at the top momentum step the swing throws a wave along the ground.
+  if (tool === 'shovel' && hasCard(p, 'momentumWave') && power >= tuning.momentumMaxMultiplier) {
+    momentumWave(p, fx, fz, world, entities, events);
+  }
   // Card "Pogo": hit something in mid-air and you bounce off it, up (head to head).
   if (tool === 'shovel' && hits > 0 && !p.onGround && hasCard(p, 'pogo')) {
     p.vy = Math.max(p.vy, tuning.pogoBounce);
     p.skyDive = false; // a bounce up isn't a dive any more
     events.push({ type: 'pogo', x: p.x, y: p.y, z: p.z });
   }
+}
+
+/**
+ * Card "Onda di slancio": a rectangle along the ground in front of you,
+ * momentumWaveLength long (cut short by the first wall at hip height) and
+ * momentumWaveWidth wide. Everything alive in it takes momentumWaveDamage and
+ * is pushed along the wave. A point is "in the rectangle" when its distance
+ * ALONG the direction is between 0 and the length, and its distance ACROSS
+ * (the dot product with the perpendicular) is under half the width.
+ */
+function momentumWave(p: PlayerState, fx: number, fz: number, world: World, entities: Entity[], events: SimEvent[]): void {
+  const wall = raycastBoxes(p.x, p.y + 0.9, p.z, fx, 0, fz, tuning.momentumWaveLength, world.boxes);
+  const length = wall ? Math.max(0, wall.distance - 0.2) : tuning.momentumWaveLength;
+  for (const e of entities) {
+    if (!isEnemy(e) || !isAlive(e)) continue;
+    const dx = e.x - p.x;
+    const dz = e.z - p.z;
+    const along = dx * fx + dz * fz;
+    const across = dx * -fz + dz * fx;
+    if (along < 0 || along > length || Math.abs(across) > tuning.momentumWaveWidth / 2 || Math.abs(e.y - p.y) > 2) continue;
+    const killed = damage(e, tuning.momentumWaveDamage);
+    events.push({
+      type: 'hit', entityId: e.id, damage: tuning.momentumWaveDamage, killed, surface: 'flesh',
+      headshot: false, source: 'shovel', distance: along, target: e.type,
+    });
+    if (!killed) knockBack(e, fx, fz, tuning.momentumWavePush, 3);
+  }
+  events.push({ type: 'momentumWave', x: p.x, y: p.y, z: p.z, dx: fx, dz: fz, length, width: tuning.momentumWaveWidth });
 }
 
 /** Knocked down for a while: the stun of status.ts (no AI, only physics), never shortened. */
@@ -307,7 +343,9 @@ export function stepSkySlam(p: PlayerState, entities: Entity[], events: SimEvent
   // Whole meters only: the damage goes up in clean steps (the breakpoint rule), not by 0.37 m of fall.
   drop = Math.floor(drop);
   const radius = Math.min(tuning.skySlamMaxRadius, tuning.skySlamRadius + drop * tuning.skySlamRadiusPerMeter);
-  const amount = Math.min(tuning.skySlamMaxDamage, tuning.skySlamDamage + drop * tuning.skySlamDamagePerMeter);
+  // Card "Catena aerea": every shovel hit of this flight adds to the slam.
+  const chain = hasCard(p, 'airChain') ? 1 + p.airChain * tuning.airChainSlamBonus : 1;
+  const amount = Math.min(tuning.skySlamMaxDamage, tuning.skySlamDamage + drop * tuning.skySlamDamagePerMeter) * chain;
   let hits = 0;
   for (const e of entities) {
     if (!isEnemy(e) || !isAlive(e)) continue;
@@ -356,9 +394,13 @@ function landLasso(p: PlayerState, stats: MeleeStats, world: World, entities: En
   if (!e) return void events.push({ type: 'kickLand', tool: 'lasso', hits: 0, at: [], power: 1 });
   const caught = [e];
   // Card "Laccio doppio": the loop closes on the enemy nearest to the first one too.
+  // (Card "Laccio multiplo": up to loopMax in all, each the nearest to the one before.)
   if (hasCard(p, 'doubleLoop')) {
-    const second = nearestTo(e, entities, world, p);
-    if (second) caught.push(second);
+    while (caught.length < tuning.loopMax) {
+      const next = nearestTo(caught[caught.length - 1], entities, world, p, caught);
+      if (!next) break;
+      caught.push(next);
+    }
   }
   const at: { x: number; y: number; z: number; flesh: boolean }[] = [];
   for (const target of caught) {
@@ -394,13 +436,13 @@ function catchOne(p: PlayerState, e: Entity, stats: MeleeStats, events: SimEvent
  * Card "Laccio doppio": the living enemy nearest to `first`, within
  * doubleLoopRadius, that you can see (no catching through a wall).
  */
-function nearestTo(first: Entity, entities: Entity[], world: World, p: PlayerState): Entity | null {
+function nearestTo(first: Entity, entities: Entity[], world: World, p: PlayerState, skip: Entity[]): Entity | null {
   const a = hitCenter(first);
   const eyeY = p.y + tuning.playerHeight * 0.9;
   let best: Entity | null = null;
   let bestD = tuning.doubleLoopRadius;
   for (const e of entities) {
-    if (e === first || !isEnemy(e) || !isAlive(e)) continue;
+    if (skip.includes(e) || !isEnemy(e) || !isAlive(e)) continue;
     const c = hitCenter(e);
     const d = Math.hypot(c.x - a.x, c.y - a.y, c.z - a.z);
     if (d > bestD) continue;

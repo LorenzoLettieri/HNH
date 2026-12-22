@@ -295,6 +295,8 @@ function bootArrival(p: PlayerState, e: Entity, events: SimEvent[]): void {
     type: 'hit', entityId: e.id, damage: tuning.bootArrivalDamage, killed, surface: 'flesh',
     headshot: false, source: 'kick', distance: Math.hypot(c.x - p.x, c.z - p.z), target: e.type,
   });
+  // Card "Arrivo di stivale": a kill on arrival and the hook is ready again at once.
+  if (killed) p.hook.cooldownTicks = 0;
   if (!killed) {
     // Along your flight (or straight away from you, if you came in slow).
     const speed = Math.hypot(p.vx, p.vz);

@@ -52,6 +52,36 @@ export function lastShotBlast(): Blast {
   };
 }
 
+/** Card "Rampa di piombo": the shotgun's blast on the floor. Same effect as "Ultimo colpo"; nothing pushes YOU (the recoil already does). */
+export function floorBlast(): Blast {
+  return {
+    kind: 'lastShot',
+    radius: tuning.floorBlastRadius,
+    damage: tuning.floorBlastDamage,
+    edge: 0.5,
+    source: 'shotgun',
+    knockback: 0,
+    lift: 0,
+    selfPush: 0,
+    smithScale: 1,
+  };
+}
+
+/** Card "Rosata ardente": an enemy that dies burning blows up. */
+export function burnBlast(): Blast {
+  return {
+    kind: 'lastShot',
+    radius: tuning.burnBlastRadius,
+    damage: tuning.burnBlastDamage,
+    edge: 0.5,
+    source: 'shotgun',
+    knockback: 0,
+    lift: 0,
+    selfPush: 0,
+    smithScale: 1,
+  };
+}
+
 /**
  * A dynamite stick. `holy`: a stick of the launcher reinforced at the Forge
  * (holy water): the Forge's extra damage (like every reinforced gun), and

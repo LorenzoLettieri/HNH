@@ -44,7 +44,7 @@ import { random, type RandomState } from './random';
 import { ignite, markSlam } from './status';
 import { hasCard } from './upgrades';
 import { applyGunDamage, hitCenter, lineFree } from './gunDamage';
-import { explode, lastShotBlast } from './explosion';
+import { explode, floorBlast, lastShotBlast } from './explosion';
 import { teslaChain } from './tesla';
 import { gunDamageScale, reloadScale, reserveMax } from './relics';
 
@@ -262,6 +262,13 @@ export function stepWeapon(
     p.reloadTicks = 0;
   }
 
+  // Card "Angelo della morte": after a wall jump, until you land, the
+  // revolver's cylinder never empties (the same trick as HIGH NOON's bottomless gun).
+  if (!bottomless && angelOn(p)) {
+    setCurrentAmmo(p, magazineSize(p, 'revolver'));
+    p.reloadTicks = 0;
+  }
+
   // Switching: the new weapon is in your hands at once, but it needs
   // weaponSwitchTime to come up before it can fire. A reload in progress is
   // CANCELLED (no free ammo: the rounds weren't in yet).
@@ -379,6 +386,12 @@ export function stepWeapon(
   // one shot every revolverFanInterval, until the burst is over.
   if (p.fireBufferTicks > 0 && ready && p.fanQueued && p.weapon === 'revolver') {
     p.fanShotsLeft = ammo;
+    // Card "Dead Eye": a full meter turns this burst into a lock-on: each bullet
+    // goes to a different enemy you can see, in the head.
+    if (hasCard(p, 'deadEye') && p.deadEyeCharge >= tuning.deadEyeCrits) {
+      p.deadEyeCharge = 0;
+      p.deadEyeTargets = pickDeadEyeTargets(p, world, entities);
+    }
   }
   const fanning = p.fanShotsLeft > 0;
   if ((p.fireBufferTicks > 0 || fanning) && ready) {
@@ -389,6 +402,8 @@ export function stepWeapon(
     // damage sites read p.shotPower (gunPower), the dynamite stick keeps it.
     p.shotPower = lastRound && hasDrink(p, 'deadMansHand') ? tuning.deadHandMultiplier : 1;
     const eventsBefore = events.length;
+    // Card "Duellante" (the executioner's shot): this carbine shot is the one the wait was for.
+    const duelShot = p.weapon === 'rifle' && hasCard(p, 'duelist') && p.quietTicks >= secondsToTicks(tuning.duelistTime);
     /** Rounds this shot takes out of the gun (the shotgun's cards can make it 2, or 0). */
     let shells = 1;
     if (fanning) {
@@ -431,6 +446,10 @@ export function stepWeapon(
     p.wallJumpShot = false; // the wall jump's shot is fired (hit or miss)
     p.quickDrawTicks = 0; // "Cambio lampo": the quick-draw shot is gone (hit or miss)
     p.fireCooldownTicks = secondsToTicks(fireInterval(p, p.weapon));
+    // Cards "Leva lampo" and "Duellante": a kill resets the lever, you fire again at once.
+    if (p.weapon === 'rifle' && (duelShot || hasCard(p, 'leverFlash')) && events.slice(eventsBefore).some((e) => e.type === 'hit' && e.killed)) {
+      p.fireCooldownTicks = 0;
+    }
     p.fireBufferTicks = 0;
     p.fanQueued = false;
     if (fanning) {
@@ -706,9 +725,14 @@ function revolverBullet(
   const end = newEnd();
   const hit = trace(ox, oy, oz, dx, dy, dz, tuning.weaponRange, world, entities.filter(isAlive), false, events, end);
   if (hit) {
-    const critical = hit.headshot || (p.wallJumpShot && hasCard(p, 'riderShot')) || p.quickDrawTicks > 0;
+    const critical = hit.headshot || (p.wallJumpShot && hasCard(p, 'riderShot')) || p.quickDrawTicks > 0 || angelOn(p);
     const amount = tuning.revolverDamage * gunPower(p, 'revolver') * (critical ? tuning.headshotMultiplier : 1);
     applyGunDamage(hit.target, amount, critical, 'revolver', hit.distance, events);
+    // Card "Dead Eye": every critical fills the meter (a tic when it's full).
+    // (Not the bullets of a fanned burst: the burst is the spending, not the earning.)
+    if (critical && p.fanShotsLeft === 0 && isEnemy(hit.target) && hasCard(p, 'deadEye') && p.deadEyeCharge < tuning.deadEyeCrits) {
+      if (++p.deadEyeCharge === tuning.deadEyeCrits) events.push({ type: 'duelReady' });
+    }
     if (critical && hasCard(p, 'ricochet')) ricochet(p, end, hit.target, world, entities, events);
   }
   // Into the sky: nothing to explode against.
@@ -726,44 +750,113 @@ function revolverBullet(
 }
 
 /**
- * Card "Ricochet": from the point where the critical hit landed, the bullet
- * flies on toward the BODY of the nearest living enemy (not the one it just
- * hit) within ricochetRange and in sight. It's a new bullet: a 'shot' event
- * (blood where it lands) and plain body damage. It doesn't bounce again: no
- * chain reactions across the whole horde.
+ * Card "Ricochet a catena": from the point where the critical hit landed, the
+ * bullet flies on toward the BODY of the nearest living enemy it hasn't
+ * touched yet (within ricochetRange, in sight), then from that body to the
+ * next, up to ricochetBounces times. Every bounce is a new bullet: a 'shot'
+ * event (blood where it lands) and plain body damage. An enemy is hit at most
+ * once per chain (the `visited` set), so it can't ping-pong between two.
  */
 function ricochet(
   p: PlayerState,
-  from: { x: number; y: number; z: number },
+  start: { x: number; y: number; z: number },
   first: Entity,
   world: World,
   entities: Entity[],
   events: SimEvent[],
 ): void {
-  let best: Entity | null = null;
-  let bestDistance = tuning.ricochetRange;
-  for (const e of entities) {
-    if (e === first || !isEnemy(e) || !isAlive(e)) continue;
-    const c = hitCenter(e);
-    const d = Math.hypot(c.x - from.x, c.y - from.y, c.z - from.z);
-    if (d < bestDistance && lineFree(world, from.x, from.y, from.z, c.x, c.y, c.z)) {
-      best = e;
-      bestDistance = d;
+  const visited = new Set<Entity>([first]);
+  let from = start;
+  for (let bounce = 0; bounce < tuning.ricochetBounces; bounce++) {
+    let best: Entity | null = null;
+    let bestDistance = tuning.ricochetRange;
+    for (const e of entities) {
+      if (visited.has(e) || !isEnemy(e) || !isAlive(e)) continue;
+      const c = hitCenter(e);
+      const d = Math.hypot(c.x - from.x, c.y - from.y, c.z - from.z);
+      if (d < bestDistance && lineFree(world, from.x, from.y, from.z, c.x, c.y, c.z)) {
+        best = e;
+        bestDistance = d;
+      }
     }
+    if (!best) return;
+    visited.add(best);
+    events.push({ type: 'ricochet', x: from.x, y: from.y, z: from.z });
+    const c = hitCenter(best);
+    const dx = (c.x - from.x) / bestDistance;
+    const dy = (c.y - from.y) / bestDistance;
+    const dz = (c.z - from.z) / bestDistance;
+    // Only the target is in the list: on the way the bullet can't hit the
+    // enemy it just left again (it starts inside its hitbox).
+    const hit = trace(from.x, from.y, from.z, dx, dy, dz, bestDistance + 1, world, [best], false, events);
+    if (hit) {
+      const distance = Math.hypot(c.x - p.x, c.z - p.z);
+      applyGunDamage(hit.target, tuning.ricochetDamage, false, 'revolver', distance, events);
+    }
+    from = { x: c.x, y: c.y, z: c.z };
   }
-  if (!best) return;
-  events.push({ type: 'ricochet', x: from.x, y: from.y, z: from.z });
-  const c = hitCenter(best);
-  const dx = (c.x - from.x) / bestDistance;
-  const dy = (c.y - from.y) / bestDistance;
-  const dz = (c.z - from.z) / bestDistance;
-  // Only the target is in the list: on the way the bullet can't hit the
-  // first enemy again (it starts inside its hitbox).
-  const hit = trace(from.x, from.y, from.z, dx, dy, dz, bestDistance + 1, world, [best], false, events);
-  if (hit) {
-    const distance = Math.hypot(c.x - p.x, c.z - p.z);
-    applyGunDamage(hit.target, tuning.ricochetDamage, false, 'revolver', distance, events);
+}
+
+/** Card "Angelo della morte": a wall jump lit it and you haven't landed yet, with the revolver in your hands. */
+function angelOn(p: PlayerState): boolean {
+  return p.weapon === 'revolver' && p.angelAir && hasCard(p, 'angel');
+}
+
+/**
+ * Card "Dead Eye": the enemies the burst will lock onto: alive, within weapon
+ * range, in front of you (within deadEyeCone of the aim: dot product with it)
+ * and in sight (no wall in between), nearest first, at most deadEyeMaxTargets.
+ * Returns their ids: the burst fires one at a time and an id that died or
+ * hid behind a wall in the meantime is skipped (fireDeadEyeShot).
+ */
+function pickDeadEyeTargets(p: PlayerState, world: World, entities: Entity[]): number[] {
+  const a = aim(p);
+  const found: { id: number; d: number }[] = [];
+  for (const e of entities) {
+    if (!isEnemy(e) || !isAlive(e)) continue;
+    const c = hitCenter(e);
+    const vx = c.x - a.ox;
+    const vy = c.y - a.oy;
+    const vz = c.z - a.oz;
+    const d = Math.hypot(vx, vy, vz);
+    if (d < 0.5 || d > tuning.weaponRange) continue;
+    if ((vx * a.dx + vy * a.dy + vz * a.dz) / d < tuning.deadEyeCone) continue;
+    if (!lineFree(world, a.ox, a.oy, a.oz, c.x, c.y, c.z)) continue;
+    found.push({ id: e.id, d });
   }
+  found.sort((m, n) => m.d - n.d);
+  return found.slice(0, tuning.deadEyeMaxTargets).map((f) => f.id);
+}
+
+/**
+ * One bullet of a Dead Eye burst: straight at the head (85% up its hitbox) of
+ * the locked enemy, always a critical hit. False if the enemy is gone or
+ * behind a wall now (the burst moves on to the next one).
+ */
+function fireDeadEyeShot(
+  p: PlayerState,
+  id: number,
+  world: World,
+  entities: Entity[],
+  events: SimEvent[],
+  lastRound: boolean,
+): boolean {
+  const e = entities.find((x) => x.id === id && isAlive(x));
+  if (!e) return false;
+  const a = aim(p);
+  const b = hitBox(e);
+  const tx = (b.minX + b.maxX) / 2;
+  const ty = b.minY + (b.maxY - b.minY) * 0.85;
+  const tz = (b.minZ + b.maxZ) / 2;
+  const d = Math.hypot(tx - a.ox, ty - a.oy, tz - a.oz);
+  if (d < 0.01 || !lineFree(world, a.ox, a.oy, a.oz, tx, ty, tz)) return false;
+  const hit = trace(a.ox, a.oy, a.oz, (tx - a.ox) / d, (ty - a.oy) / d, (tz - a.oz) / d, d + 1, world, [e], false, events);
+  if (!hit) return false;
+  const amount = tuning.revolverDamage * gunPower(p, 'revolver') * tuning.headshotMultiplier;
+  applyGunDamage(hit.target, amount, true, 'revolver', hit.distance, events);
+  // "Ultimo colpo" closes the burst with a bang.
+  if (lastRound && hasCard(p, 'lastShot')) explode(p, { x: tx, y: ty, z: tz }, lastShotBlast(), world, entities, events);
+  return true;
 }
 
 /**
@@ -780,6 +873,10 @@ function fireFanned(
   rng: RandomState,
   lastRound: boolean,
 ): void {
+  // Card "Dead Eye": a locked burst, one head per bullet (what's left of it, after the enemies are gone, is a normal burst).
+  while (p.deadEyeTargets.length > 0) {
+    if (fireDeadEyeShot(p, p.deadEyeTargets.shift()!, world, entities, events, lastRound)) return;
+  }
   const a = aim(p);
   const steady = hasCard(p, 'quickHand') ? tuning.quickHandSpreadScale : 1; // "Mano lesta"
   const spread = Math.tan((tuning.revolverFanSpread * steady * Math.PI) / 180);
@@ -811,31 +908,61 @@ function fireRifle(p: PlayerState, world: World, entities: Entity[], events: Sim
   // piercing bullet carries them through every enemy it crosses).
   const aimed = adsAmount(p) >= 1;
   const critMultiplier = hasCard(p, 'hawkEye') && aimed ? tuning.scopeCritMultiplier : tuning.rifleHeadshotMultiplier;
-  const quickscope = hasCard(p, 'quickscope') && p.aimHeldTicks > 0 && p.aimHeldTicks <= secondsToTicks(tuning.quickscopeWindow);
-  const duel = hasCard(p, 'duelist') && p.quietTicks >= secondsToTicks(tuning.duelistTime) ? tuning.duelistMultiplier : 1;
+  // "Occhio di falco" also makes the shot a critical one if it comes within quickscopeWindow of starting to aim.
+  const quickscope = hasCard(p, 'hawkEye') && p.aimHeldTicks > 0 && p.aimHeldTicks <= secondsToTicks(tuning.quickscopeWindow);
+  // "Colpo del boia" (card Duellante): after the wait the shot does double AND goes through everyone.
+  const duelReady = hasCard(p, 'duelist') && p.quietTicks >= secondsToTicks(tuning.duelistTime);
+  const duel = duelReady ? tuning.duelistMultiplier : 1;
   const marks = hasCard(p, 'mark');
 
   // "Perforante": after an enemy, the same ray goes on, without that enemy
   // in the list, until it hits the level (or nothing). Without the card it
-  // stops at the first one, as always.
+  // stops at the first one, as always. The same card lets the bullet through
+  // thin walls (planks, shutters, crates: up to wallbangThickness).
   let living = entities.filter(isAlive);
-  const pierce = hasCard(p, 'piercing');
+  const wallbang = hasCard(p, 'piercing');
+  const pierce = wallbang || duelReady;
+  let ox = a.ox;
+  let oy = a.oy;
+  let oz = a.oz;
+  let travelled = 0;
+  let walls = 0;
   // The Forge's carbine is the Tesla (tesla.ts): the first enemy hit starts a chain of sparks.
   let tesla = isTesla(p);
   for (let i = 0; i < 16; i++) {
     const end = newEnd();
-    const hit = trace(a.ox, a.oy, a.oz, dx, dy, dz, tuning.weaponRange, world, living, false, events, end);
-    if (!hit) break;
+    const hit = trace(ox, oy, oz, dx, dy, dz, tuning.weaponRange - travelled, world, living, false, events, end);
+    if (!hit) {
+      // Hit the level: a thin wall doesn't stop a "Perforante" bullet, it comes out the other side.
+      if (wallbang && end.hit && walls < tuning.wallbangMax) {
+        const out = throughWall(world, end, dx, dy, dz);
+        if (out) {
+          travelled += end.distance + out.skip;
+          ox = out.x;
+          oy = out.y;
+          oz = out.z;
+          walls++;
+          continue;
+        }
+      }
+      break;
+    }
     const critical = hit.headshot || quickscope || p.quickDrawTicks > 0;
     let amount = tuning.rifleDamage * gunPower(p, 'rifle') * (critical ? critMultiplier : 1) * duel;
-    // "Marchio": a marked enemy takes double and loses the mark; an unmarked one gets it.
+    // "Condanna" (card Marchio): a marked enemy takes double and loses the mark, and every OTHER marked one takes a share of it.
     const wasMarked = marks && hit.target.marked === true;
     if (wasMarked) {
       amount *= tuning.markMultiplier;
       hit.target.marked = false;
     }
-    applyGunDamage(hit.target, amount, critical, 'rifle', hit.distance, events);
-    if (marks && !wasMarked && isAlive(hit.target) && isEnemy(hit.target)) hit.target.marked = true;
+    applyGunDamage(hit.target, amount, critical, 'rifle', travelled + hit.distance, events);
+    if (wasMarked) {
+      for (const o of entities) {
+        if (o === hit.target || !o.marked || !isEnemy(o) || !isAlive(o)) continue;
+        applyGunDamage(o, amount * tuning.condemnShare, false, 'rifle', Math.hypot(o.x - p.x, o.z - p.z), events);
+      }
+    }
+    if (marks && !wasMarked && isAlive(hit.target) && isEnemy(hit.target)) markEnemy(p, hit.target, entities);
     if (tesla && isEnemy(hit.target)) {
       teslaChain(p, end, hit.target, tuning.rifleDamage * gunPower(p, 'rifle'), world, entities, events);
       tesla = false; // one chain per shot, even through a "Perforante" line of enemies
@@ -843,6 +970,41 @@ function fireRifle(p: PlayerState, world: World, entities: Entity[], events: Sim
     if (!pierce) break;
     living = living.filter((e) => e !== hit.target);
   }
+}
+
+/**
+ * Card "Condanna": marks an enemy; with more than markMax marks at once the
+ * OLDEST one goes (markOrder is a counter on the player: lower = older).
+ */
+function markEnemy(p: PlayerState, target: Entity, entities: Entity[]): void {
+  target.marked = true;
+  target.markOrder = ++p.markSeq;
+  const marked = entities.filter((e) => e.marked && isEnemy(e) && isAlive(e));
+  if (marked.length <= tuning.markMax) return;
+  const oldest = marked.reduce((m, e) => ((e.markOrder ?? 0) < (m.markOrder ?? 0) ? e : m));
+  oldest.marked = false;
+}
+
+/**
+ * Card "Perforante", the wall: the bullet stopped at `end` (on a wall's
+ * surface). Walks forward in 5 cm steps, and if it finds open air within
+ * wallbangThickness the wall is thin enough: returns the point on the other
+ * side (and how far the bullet went inside the wall). A thick wall: null.
+ * "Open air" = inside no level box: the same boxes the bullet is stopped by.
+ */
+function throughWall(
+  world: World,
+  end: TraceEnd,
+  dx: number, dy: number, dz: number,
+): { x: number; y: number; z: number; skip: number } | null {
+  for (let s = 0.05; s <= tuning.wallbangThickness + 0.0001; s += 0.05) {
+    const x = end.x + dx * s;
+    const y = end.y + dy * s;
+    const z = end.z + dz * s;
+    const inside = world.boxes.some((b) => x > b.minX && x < b.maxX && y > b.minY && y < b.maxY && z > b.minZ && z < b.maxZ);
+    if (!inside) return { x, y, z, skip: s };
+  }
+  return null;
 }
 
 /**
@@ -915,6 +1077,8 @@ function fireShotgun(p: PlayerState, world: World, entities: Entity[], events: S
     // (The damage itself is still applied at the end, all at once.)
     if (Math.round(t.amount) >= hit.target.health) targets = targets.filter((e) => e !== hit.target);
   };
+  // Card "Rampa di piombo": the nearest place on the floor, close to you, where a pellet landed.
+  let floorHit: { x: number; y: number; z: number; d: number } | null = null;
   // One pattern per barrel fired (two with "Doppio botto"); the second
   // barrel's pattern is rotated, so it fills the gaps of the first.
   for (const twist of barrels) {
@@ -923,6 +1087,10 @@ function fireShotgun(p: PlayerState, world: World, entities: Entity[], events: S
       const end = newEnd();
       const hit = trace(ox, oy, oz, px, py, pz, tuning.shotgunRange, world, targets, true, events, end);
       count(hit, 0);
+      if (!hit && end.hit && end.ny > 0.7) {
+        const d = Math.hypot(end.x - p.x, end.y - p.y, end.z - p.z);
+        if (d < tuning.floorBlastReach && (!floorHit || d < floorHit.d)) floorHit = { x: end.x, y: end.y, z: end.z, d };
+      }
       // "Pallini rimbalzanti": a pellet that hit the FLOOR bounces once.
       // A mirror on a horizontal surface only flips the vertical part of
       // the direction. It starts a hair above the floor, with the range it
@@ -940,6 +1108,11 @@ function fireShotgun(p: PlayerState, world: World, entities: Entity[], events: S
     if (hasCard(p, 'dragonBreath') && isAlive(target)) ignite(target); // "Fiato di drago"
     if (!isAlive(target) && t.distance < tuning.shotgunKnockbackRange) pointBlankKill = true;
     blastBack(p, target, t.pellets, t.distance, entities);
+  }
+  // Card "Rampa di piombo": the shot you fire at your feet explodes (once per trigger pull),
+  // AFTER the pellets' damage (an enemy the pellets killed is already out of the blast).
+  if (floorHit && hasCard(p, 'floorBlast')) {
+    explode(p, { x: floorHit.x, y: floorHit.y + 0.15, z: floorHit.z }, floorBlast(), world, entities, events);
   }
   // The recoil on you, once per barrel. "Calcio di piombo": none.
   const flying = !p.onGround;

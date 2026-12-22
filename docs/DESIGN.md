@@ -1033,8 +1033,8 @@ futuro **poligono di tiro / tutorial**.
 > si comprava nessuno (quasi tutte moltiplicatori, non verbi nuovi). Ora ogni arma ha **2 sentieri da 3 carte**
 > (tier I → II → III) sempre visibili per intero all'armeria; **la prima carta scelta chiude l'altro sentiero**
 > fino alla morte. Regole per ogni carta: si sente nei primi 10 secondi, **cambia il verbo dell'arma** (non un
-> numero), ogni carta moltiplica la precedente, il tier III si racconta agli amici. Sentieri (le **carte nuove** sono
-> ancora da scrivere, in `PATHS` di `src/sim/upgrades.ts` sono `null` = "In arrivo"):
+> numero), ogni carta moltiplica la precedente, il tier III si racconta agli amici. Sentieri (**tutte le carte sono scritte**,
+> `PATHS` di `src/sim/upgrades.ts`; i numeri sono nella cartella "Shop" del pannello debug):
 > - **Revolver**: *Dead Eye* (Mano lesta → **Dead Eye**: la raffica aggancia fino a 8 nemici → Ultimo colpo) ·
 >   *Cavaliere* (Colpo da cavaliere → **Ricochet a catena** (4 rimbalzi) → **Angelo della morte**: dopo un wall jump
 >   ogni colpo è critico e il tamburo è infinito)
@@ -1043,7 +1043,7 @@ futuro **poligono di tiro / tutorial**.
 > - **Carabina**: *Cecchino* (Occhio di falco (+ quickscope) → **Condanna** (5 marchi collegati) → Colpo del boia) ·
 >   *Leva* (Leva da pistolero → Perforante (**attraversa anche i muri sottili**) → **Leva lampo**: ogni kill azzera la leva)
 > - **Lancia-dinamite**: *Razzo* (Razzo → **Salva** di 3 razzi → **Razzo guidato**) ·
->   *Mina* (Appiccicosa (anche ai nemici) → **Detonatore** → **Reazione a catena** + A grappolo)
+>   *Mina* (Appiccicosa (anche ai nemici) → **Detonatore** → **Reazione a catena**: un candelotto che scoppia fa scoppiare quelli vicini; sostituisce A grappolo)
 > - **Badile**: *Cielo* (Pogo → Schianto dal cielo → **Catena aerea**) · *Terra* (Slancio → Spazzata in scivolata → **Onda di slancio**)
 > - **Lazo**: *Rampino* (Fionda → Arrivo di stivale → Scia Napalm) · *Cappio* (**Laccio multiplo** (4) → Strattone che schianta → Corda rovente)
 >

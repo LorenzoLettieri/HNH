@@ -27,6 +27,8 @@ export type CardId =
   | 'quickHand'
   | 'ricochet'
   | 'lastShot'
+  | 'deadEye'
+  | 'angel'
   // Shotgun
   | 'longBarrels'
   | 'dragonBreath'
@@ -37,6 +39,7 @@ export type CardId =
   | 'leadFlight'
   | 'bouncingPellets'
   | 'groupPush'
+  | 'floorBlast'
   // Carbine
   | 'duelist'
   | 'gunslingerLever'
@@ -45,6 +48,7 @@ export type CardId =
   | 'quickscope'
   | 'mark'
   | 'twoAtATime'
+  | 'leverFlash'
   // Dynamite launcher
   | 'shortFuse'
   | 'powderKeg'
@@ -52,12 +56,17 @@ export type CardId =
   | 'sticky'
   | 'rocket'
   | 'cluster'
+  | 'salvo'
+  | 'guided'
+  | 'detonator'
   // Shovel
   | 'momentum'
   | 'pogo'
   | 'skySlam'
   | 'parry'
   | 'slideSweep'
+  | 'airChain'
+  | 'momentumWave'
   // Lasso
   | 'longRope'
   | 'slingshot'
@@ -87,6 +96,10 @@ export const CARDS: Record<CardId, CardInfo> = {
   ricochet: { weapon: 'revolver' },
   /** Ultimo colpo: the cylinder's last round explodes where it lands (explode in weapon.ts). */
   lastShot: { weapon: 'revolver' },
+  /** Dead Eye: 5 critical hits fill a meter; the next fanning burst locks onto up to 8 enemies in view, one head shot each. */
+  deadEye: { weapon: 'revolver' },
+  /** Angelo della morte: after a wall jump, until you land, every shot is critical and the cylinder never empties. */
+  angel: { weapon: 'revolver' },
 
   /** Canne lunghe: tighter spread, full damage farther away (fireShotgun). */
   longBarrels: { weapon: 'shotgun' },
@@ -106,6 +119,8 @@ export const CARDS: Record<CardId, CardInfo> = {
   bouncingPellets: { weapon: 'shotgun' },
   /** Spinta di gruppo: the point-blank knockback also throws whoever is right behind the enemy. */
   groupPush: { weapon: 'shotgun' },
+  /** Rampa di piombo: a shot that hits the floor close to you blows up (radius 3 m, 100 damage, nothing to you). */
+  floorBlast: { weapon: 'shotgun' },
 
   /** Duellante: after duelistTime seconds without shooting, the next shot does double damage (quietTicks). */
   duelist: { weapon: 'rifle' },
@@ -121,6 +136,8 @@ export const CARDS: Record<CardId, CardInfo> = {
   mark: { weapon: 'rifle' },
   /** Due alla volta: the reload pushes in two rounds at a time. */
   twoAtATime: { weapon: 'rifle' },
+  /** Leva lampo: a kill resets the lever, so you fire again at once. */
+  leverFlash: { weapon: 'rifle' },
 
   /** Miccia corta: the fuse burns in shortFuseScale of the time (throwDynamite in dynamite.ts). */
   shortFuse: { weapon: 'dynamite' },
@@ -134,6 +151,12 @@ export const CARDS: Record<CardId, CardInfo> = {
   rocket: { weapon: 'dynamite' },
   /** A grappolo: the blast throws clusterCount mini sticks around, which blow up a moment later (stepDynamite). */
   cluster: { weapon: 'dynamite' },
+  /** Salva: a rocket shot is three rockets in a fan (one stick of ammo). Needs Razzo (same path). */
+  salvo: { weapon: 'dynamite' },
+  /** Razzo guidato: hold the alternate fire and the rocket steers toward your aim. */
+  guided: { weapon: 'dynamite' },
+  /** Detonatore: the alternate fire sets off every stuck stick. */
+  detonator: { weapon: 'dynamite' },
 
   /** Slancio: the faster you run, the harder it hits, in whole steps (momentumMultiplier in kick.ts). */
   momentum: { weapon: 'shovel' },
@@ -145,6 +168,10 @@ export const CARDS: Record<CardId, CardInfo> = {
   parry: { weapon: 'shovel' },
   /** Spazzata in scivolata: sliding, the swing is a wide, longer arc that knocks everyone down (landKick). */
   slideSweep: { weapon: 'shovel' },
+  /** Catena aerea: each shovel hit in the same flight makes the next one hit harder; the Sky slam grows with the chain. */
+  airChain: { weapon: 'shovel' },
+  /** Onda di slancio: at the maximum momentum the swing sends a wave along the ground. */
+  momentumWave: { weapon: 'shovel' },
 
   /** Rampino lungo: the hook reaches farther and reels faster (hookRange, reelAccel, reelMaxSpeed in lasso.ts). */
   longRope: { weapon: 'lasso' },
@@ -165,7 +192,7 @@ export const CARDS: Record<CardId, CardInfo> = {
 /**
  * A path: up to three cards, bought in order (tier 1, 2, 3). `null` = a
  * card that's planned but not written yet: the panel shows "IN ARRIVO" and
- * the path stops there. (Names and descriptions are the UI's words:
+ * the path stops there (every path is complete now: the slot is kept for the next ones). (Names and descriptions are the UI's words:
  * PATH_TEXT and CARD_TEXT in shopMenu.ts.)
  */
 export interface UpgradePath {
@@ -176,30 +203,27 @@ export interface UpgradePath {
  * The two paths of every weapon (docs/DESIGN.md §6c). Cards that are in no
  * path can't be bought any more (they're still in CARDS, so their effect
  * code keeps compiling, until we delete them for good).
- * For now the missing cards sit at the END of a path, so every card that
- * exists can be bought and tried; when one gets written it goes in its
- * final tier.
  */
 export const PATHS: Record<GearId, readonly [UpgradePath, UpgradePath]> = {
   revolver: [
-    { cards: ['quickHand', 'lastShot', null] }, // Dead Eye
-    { cards: ['riderShot', 'ricochet', null] }, // Cavaliere
+    { cards: ['quickHand', 'deadEye', 'lastShot'] }, // Dead Eye
+    { cards: ['riderShot', 'ricochet', 'angel'] }, // Cavaliere
   ],
   shotgun: [
-    { cards: ['mule', 'doubleBang', null] }, // Mulo
+    { cards: ['mule', 'doubleBang', 'floorBlast'] }, // Mulo
     { cards: ['leadStock', 'groupPush', 'dragonBreath'] }, // Spazzaneve
   ],
   rifle: [
     { cards: ['hawkEye', 'mark', 'duelist'] }, // Cecchino
-    { cards: ['gunslingerLever', 'piercing', null] }, // Leva
+    { cards: ['gunslingerLever', 'piercing', 'leverFlash'] }, // Leva
   ],
   dynamite: [
-    { cards: ['rocket', null, null] }, // Razzo
-    { cards: ['sticky', 'cluster', null] }, // Mina
+    { cards: ['rocket', 'salvo', 'guided'] }, // Razzo
+    { cards: ['sticky', 'detonator', 'cluster'] }, // Mina
   ],
   shovel: [
-    { cards: ['pogo', 'skySlam', null] }, // Cielo
-    { cards: ['momentum', 'slideSweep', null] }, // Terra
+    { cards: ['pogo', 'skySlam', 'airChain'] }, // Cielo
+    { cards: ['momentum', 'slideSweep', 'momentumWave'] }, // Terra
   ],
   lasso: [
     { cards: ['slingshot', 'bootArrival', 'napalmTrail'] }, // Rampino

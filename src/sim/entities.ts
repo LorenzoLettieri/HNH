@@ -30,6 +30,8 @@ interface EntityBase {
   slamSource?: 'shotgun' | 'lasso';
   /** Card "Marchio": marked by a carbine hit, the next carbine hit on it does double damage. */
   marked?: boolean;
+  /** Card "Condanna": when it was marked (player.markSeq): with more than markMax marks the oldest goes. */
+  markOrder?: number;
   /** Drink "Zoccolo duro": ticks of stun left (status.ts: no AI, only physics). */
   stunTicks?: number;
   /** Map event "La Taglia" (bounty.ts): this enemy is the wanted outlaw, with this modifier. */

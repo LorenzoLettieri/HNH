@@ -83,25 +83,33 @@ const CARD_TEXT: Record<CardId, { name: string; desc: string }> = {
     name: 'Colpo da cavaliere',
     desc: 'Il primo colpo dopo un salto sul muro è sempre critico, ovunque colpisca. Finché non tocchi terra.',
   },
+  angel: {
+    name: 'Angelo della morte',
+    desc: 'Dopo un salto sul muro, finché non tocchi terra: ogni colpo è critico e il tamburo non si svuota mai.',
+  },
   quickHand: {
     name: 'Mano lesta',
     desc: 'Il fanning è più stretto e più veloce. Ogni uccisione durante la raffica le aggiunge un colpo, gratis.',
   },
   ricochet: {
-    name: 'Ricochet',
-    desc: 'Dopo un colpo critico il proiettile rimbalza nel corpo del nemico più vicino.',
+    name: 'Ricochet a catena',
+    desc: 'Un colpo critico non si ferma: il proiettile rimbalza di corpo in corpo, fino a quattro nemici, mai due volte sullo stesso.',
   },
   lastShot: {
     name: 'Ultimo colpo',
     desc: 'L’ultimo proiettile del tamburo esplode dove colpisce. Buono contro i gruppi.',
+  },
+  deadEye: {
+    name: 'Dead Eye',
+    desc: 'Cinque colpi critici caricano il mirino (un tic). La prossima raffica si aggancia: un proiettile alla testa di ognuno dei nemici che vedi, fino a otto.',
   },
   longBarrels: {
     name: 'Canne lunghe',
     desc: 'Rosata più stretta, e il danno pieno arriva due metri più lontano.',
   },
   dragonBreath: {
-    name: 'Fiato di drago',
-    desc: 'Pallini incendiari: chi li prende brucia per due secondi.',
+    name: 'Rosata ardente',
+    desc: 'I pallini incendiari ora fanno di più: un nemico che muore bruciando esplode e dà fuoco a chi gli sta intorno. Una catena di roghi.',
   },
   mule: {
     name: 'Mulo',
@@ -131,9 +139,13 @@ const CARD_TEXT: Record<CardId, { name: string; desc: string }> = {
     name: 'Spinta di gruppo',
     desc: 'La spinta a bruciapelo travolge anche chi sta dietro al primo nemico.',
   },
+  floorBlast: {
+    name: 'Rampa di piombo',
+    desc: 'Se un pallino colpisce il pavimento vicino a te (tre metri), la rosata esplode. A te non fa niente: il contraccolpo ti lancia più su.',
+  },
   duelist: {
-    name: 'Duellante',
-    desc: 'Dopo un secondo e mezzo senza sparare, il colpo dopo fa il doppio. Un tic ti dice quando è pronto.',
+    name: 'Colpo del boia',
+    desc: 'Dopo un secondo e mezzo senza sparare, il colpo dopo fa il doppio, passa attraverso tutti i nemici in fila e, se uccide, la leva è già pronta. Un tic ti dice quando.',
   },
   gunslingerLever: {
     name: 'Leva da pistolero',
@@ -141,23 +153,27 @@ const CARD_TEXT: Record<CardId, { name: string; desc: string }> = {
   },
   piercing: {
     name: 'Perforante',
-    desc: 'Il proiettile attraversa tutti i nemici in fila.',
+    desc: 'Il proiettile attraversa tutti i nemici in fila e anche i muri sottili: assi, persiane, casse (fino a tre).',
   },
   hawkEye: {
     name: 'Occhio di falco',
-    desc: 'Mirando fino in fondo, il colpo critico vale sei volte invece di quattro.',
+    desc: 'Mirando fino in fondo il critico vale sei volte invece di quattro. E un colpo sparato appena alzi il mirino (0,2 secondi) è sempre critico.',
   },
   quickscope: {
     name: 'Quickscope',
     desc: 'Un colpo sparato appena alzi il mirino (entro 0,2 secondi) è sempre critico.',
   },
   mark: {
-    name: 'Marchio',
-    desc: 'Il colpo marchia il nemico: il prossimo colpo su di lui fa il doppio.',
+    name: 'Condanna',
+    desc: 'Il colpo marchia il nemico (fino a cinque insieme). Colpire un marchiato fa il doppio e metà di quel danno va a tutti gli altri marchiati.',
   },
   twoAtATime: {
     name: 'Due alla volta',
     desc: 'La ricarica infila due colpi per volta.',
+  },
+  leverFlash: {
+    name: 'Leva lampo',
+    desc: 'Un\'uccisione azzera la leva: spari subito il colpo dopo. In fila, la carabina diventa una mitragliatrice per i bersagli deboli.',
   },
   shortFuse: {
     name: 'Miccia corta',
@@ -169,11 +185,23 @@ const CARD_TEXT: Record<CardId, { name: string; desc: string }> = {
   },
   sticky: {
     name: 'Appiccicosa',
-    desc: 'Il candelotto si incolla dove tocca: muro, soffitto o pavimento. Lì aspetta la miccia, o il primo dannato che ci passa.',
+    desc: 'Il candelotto si incolla dove tocca: muro, pavimento e anche i nemici, che se lo portano dietro. Lì aspetta la miccia.',
   },
   rocket: {
     name: 'Razzo',
     desc: 'Vola dritto e veloce per mezzo secondo e scoppia al primo contatto, anche col terreno. Ai tuoi piedi: un salto molto più alto.',
+  },
+  salvo: {
+    name: 'Salva',
+    desc: 'Un colpo di razzo sono tre razzi a ventaglio, per un candelotto solo. Ai piedi: tre botti, un salto da record.',
+  },
+  guided: {
+    name: 'Razzo guidato',
+    desc: 'Il razzo brucia tre volte più a lungo e, tenendo premuto il tasto destro, curva verso dove guardi. Mira il mirino, non il bersaglio.',
+  },
+  detonator: {
+    name: 'Detonatore',
+    desc: 'Il tasto destro fa scoppiare tutti i tuoi candelotti incollati, uno dopo l\'altro. Minefield, poi la tua scelta.',
   },
   momentum: {
     name: 'Slancio',
@@ -187,6 +215,10 @@ const CARD_TEXT: Record<CardId, { name: string; desc: string }> = {
     name: 'Schianto dal cielo',
     desc: 'Colpisci in aria guardando in basso e piombi giù: dove atterri parte un\'onda d\'urto, più larga e più forte quanto più in alto eri.',
   },
+  airChain: {
+    name: 'Catena aerea',
+    desc: 'In aria ogni colpo di badile nello stesso volo vale di più (x2, x3, x4), e lo Schianto dal cielo cresce con la catena.',
+  },
   parry: {
     name: 'Parata',
     desc: 'Il colpo rimanda indietro palle di fuoco e proiettili del tiratore, dove guardi, più veloci. Ora fanno male a loro.',
@@ -194,6 +226,10 @@ const CARD_TEXT: Record<CardId, { name: string; desc: string }> = {
   slideSweep: {
     name: 'Spazzata in scivolata',
     desc: 'In scivolata il colpo diventa un arco larghissimo e più lungo, e chi prende resta a terra un attimo.',
+  },
+  momentumWave: {
+    name: 'Onda di slancio',
+    desc: 'Al massimo dello slancio il colpo lancia un\'onda lungo il terreno: dodici metri, tre di larghezza, cento di danno e una spinta.',
   },
   longRope: {
     name: 'Rampino lungo',
@@ -204,8 +240,8 @@ const CARD_TEXT: Record<CardId, { name: string; desc: string }> = {
     desc: 'Molla la corda in aria e la corda ti lancia: più velocità, nella direzione in cui stavi andando.',
   },
   doubleLoop: {
-    name: 'Laccio doppio',
-    desc: 'Il cappio prende anche il nemico più vicino al primo: due alla volta davanti alle canne.',
+    name: 'Laccio multiplo',
+    desc: 'Il cappio prende anche il nemico più vicino al primo, e quello più vicino al secondo: fino a quattro alla volta.',
   },
   slamYank: {
     name: 'Strattone che schianta',
@@ -217,15 +253,15 @@ const CARD_TEXT: Record<CardId, { name: string; desc: string }> = {
   },
   bootArrival: {
     name: 'Arrivo di stivale',
-    desc: 'Agganciato a un nemico col rampino, arrivi con un calcio in faccia: lo spinge via e lo stordisce.',
+    desc: 'Agganciato a un nemico col rampino, arrivi con un calcio in faccia: lo spinge via e lo stordisce. Se lo uccide, il rampino è subito pronto.',
   },
   napalmTrail: {
     name: 'Scia Napalm',
     desc: 'Mentre voli appeso alla corda lasci sul terreno sotto di te una scia di fuoco.',
   },
   cluster: {
-    name: 'A grappolo',
-    desc: 'Scoppiando lancia tre candelotti più piccoli tutt’intorno, che esplodono un attimo dopo. Per le orde ammassate.',
+    name: 'Reazione a catena',
+    desc: 'Quando un tuo candelotto esplode, tutti gli altri tuoi candelotti nel raggio di quattro metri scoppiano un attimo dopo. Semina e fai crollare tutto.',
   },
   hellBounce: {
     name: 'Rimbalzo infernale',

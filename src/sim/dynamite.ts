@@ -98,6 +98,21 @@ export interface Dynamite {
   armTicks: number;
   /** Thrown by an enemy (bounty.ts): it goes off against you instead of the enemies, and hurts only you. */
   hostile: boolean;
+  /** Card "Razzo guidato": while you hold the alternate fire, its rocket turns toward your aim. */
+  guided: boolean;
+  /** Card "Appiccicosa": the id of the enemy it's stuck to (-1 = not on an enemy) and where on it (offset from the enemy's feet). */
+  stuckTo: number;
+  hostDx: number;
+  hostDy: number;
+  hostDz: number;
+}
+
+/** What the player is doing with the launcher this tick (the sticks in flight react to it). */
+export interface DynamiteControl {
+  /** The alternate fire is held: "Razzo guidato" steers. */
+  steerHeld: boolean;
+  /** The alternate fire was just pressed with "Detonatore": every stuck stick goes off. */
+  detonate: boolean;
 }
 
 /**
@@ -126,6 +141,11 @@ export function enemyStick(id: number, x: number, y: number, z: number, vx: numb
     mini: false,
     armTicks: 0,
     hostile: true,
+    guided: false,
+    stuckTo: -1,
+    hostDx: 0,
+    hostDy: 0,
+    hostDz: 0,
   };
 }
 
@@ -136,13 +156,15 @@ export function enemyStick(id: number, x: number, y: number, z: number, vx: numb
  * projectiles: without it, throwing while running forward, the stick would
  * seem to slow down in front of you (it's slower than it looks, relative to you).
  */
-export function throwDynamite(p: PlayerState, world: World, nextId: number): Dynamite {
+export function throwDynamite(p: PlayerState, world: World, nextId: number, yawOffset = 0): Dynamite {
+  // `yawOffset`: the rockets of the card "Salva" leave a little to the left and right of the aim.
   const cosPitch = Math.cos(p.pitch);
-  const dx = -Math.sin(p.yaw) * cosPitch;
+  const dx = -Math.sin(p.yaw + yawOffset) * cosPitch;
   const dy = Math.sin(p.pitch);
-  const dz = -Math.cos(p.yaw) * cosPitch;
+  const dz = -Math.cos(p.yaw + yawOffset) * cosPitch;
   // Card "Razzo": faster, and no lift (it flies straight where you aim).
   const rocket = hasCard(p, 'rocket');
+  const guided = rocket && hasCard(p, 'guided'); // card "Razzo guidato": it burns longer, to have time to steer
   const s = tuning.dynamiteSpeed * (rocket ? tuning.rocketSpeedScale : 1);
   const lift = rocket ? 0 : tuning.dynamiteLift;
   const k = tuning.dynamiteInherit;
@@ -176,11 +198,17 @@ export function throwDynamite(p: PlayerState, world: World, nextId: number): Dyn
     sticky: hasCard(p, 'sticky'),
     stuck: false,
     rocket,
-    rocketTicks: rocket ? Math.round(tuning.rocketTime * TICK_RATE) : 0,
-    cluster: hasCard(p, 'cluster'),
+    rocketTicks: rocket ? Math.round(tuning.rocketTime * (guided ? tuning.guidedTimeScale : 1) * TICK_RATE) : 0,
+    // The card 'cluster' is now "Reazione a catena" (a blast sets the other sticks off, see stepDynamite): the mini sticks stay in the code but nothing throws them.
+    cluster: false,
     mini: false,
     armTicks: 0,
     hostile: false,
+    guided,
+    stuckTo: -1,
+    hostDx: 0,
+    hostDy: 0,
+    hostDz: 0,
   };
 }
 
@@ -199,16 +227,20 @@ export function stepDynamite(
   events: SimEvent[],
   /** A new id for a new stick (the mini sticks of "A grappolo"): the game's entity counter. */
   nextId: () => number,
+  control: DynamiteControl = { steerHeld: false, detonate: false },
 ): Dynamite[] {
   const alive: Dynamite[] = [];
+  const byId = new Map(entities.map((e) => [e.id, e]));
   // The enemies' hitboxes, grown by the stick's size on every side: the same
   // trick as the enemy projectiles (the "Minkowski sum"): a small box
   // touching a hitbox = its center (a point) inside the grown hitbox.
   const r = DYNAMITE_RADIUS;
   const targets: Box[] = [];
+  const owners: Entity[] = []; // owners[i] is the enemy whose grown hitbox is targets[i]
   for (const e of entities) {
     if (!isEnemy(e) || !isAlive(e)) continue;
     const b = hitBox(e);
+    owners.push(e);
     targets.push({ ...b, minX: b.minX - r, maxX: b.maxX + r, minY: b.minY - r, maxY: b.maxY + r, minZ: b.minZ - r, maxZ: b.maxZ + r });
   }
   // The enemies' sticks look for YOUR body instead (grown the same way).
@@ -217,12 +249,35 @@ export function stepDynamite(
     ? [{ minX: player.x - pr, maxX: player.x + pr, minY: player.y - r, maxY: player.y + currentHeight(player) + r, minZ: player.z - pr, maxZ: player.z + pr }]
     : [];
 
+  // Card "Detonatore": every stuck stick goes off, one after the other (a rattle, not one bang).
+  if (control.detonate) {
+    let k = 0;
+    for (const d of sticks) {
+      if (d.hostile || !d.stuck) continue;
+      d.fuseTicks = Math.min(d.fuseTicks, 1 + Math.round(k++ * tuning.detonatorStagger * TICK_RATE));
+    }
+  }
+
   for (const d of sticks) {
     d.px = d.x;
     d.py = d.y;
     d.pz = d.z;
     let boom = --d.fuseTicks <= 0;
     if (d.armTicks > 0) d.armTicks--;
+    // Card "Appiccicosa": stuck to an enemy, it rides along; if the enemy dies the stick lets go and falls.
+    if (d.stuckTo >= 0) {
+      const host = byId.get(d.stuckTo);
+      if (host && isAlive(host)) {
+        d.x = host.x + d.hostDx;
+        d.y = host.y + d.hostDy;
+        d.z = host.z + d.hostDz;
+      } else {
+        d.stuckTo = -1;
+        d.stuck = false;
+      }
+    }
+    // Card "Razzo guidato": the rocket turns toward where you aim while you hold the alternate fire.
+    if (d.guided && d.rocketTicks > 0 && control.steerHeld) steer(d, player, world, dt);
     const falling = d.rocketTicks <= 0; // "Razzo": no gravity while its rocket burns
     if (d.rocketTicks > 0) d.rocketTicks--;
     // Sub-steps: as many as needed so that none moves farther than MAX_STEP.
@@ -234,7 +289,7 @@ export function stepDynamite(
       const ay = d.y + r;
       const az = d.z;
       // Stuck ("Appiccicosa"): it doesn't move, but an enemy walking into it still sets it off.
-      const hit = d.stuck ? 0 : move(d, world, dt / steps, falling);
+      const hit = d.stuck || d.stuckTo >= 0 ? 0 : move(d, world, dt / steps, falling);
       impact = Math.max(impact, hit);
       if (hit > 0 && d.rocket) boom = true; // "Razzo": any contact, the floor too
       if (hit > 0 && d.sticky && !d.stuck) {
@@ -242,7 +297,23 @@ export function stepDynamite(
         d.stuck = true;
         d.vx = d.vy = d.vz = 0;
       }
-      boom = boom || (d.armTicks <= 0 && touches(ax, ay, az, d, d.hostile ? you : targets));
+      if (!boom && d.armTicks <= 0 && d.stuckTo < 0) {
+        const touched = touches(ax, ay, az, d, d.hostile ? you : targets);
+        if (touched >= 0) {
+          const host = d.hostile ? undefined : owners[touched];
+          if (host && d.sticky && !d.stuck) {
+            // "Appiccicosa": it glues itself to the enemy it touched (and rides it) instead of going off.
+            d.stuck = true;
+            d.stuckTo = host.id;
+            d.hostDx = d.x - host.x;
+            d.hostDy = d.y - host.y;
+            d.hostDz = d.z - host.z;
+            d.vx = d.vy = d.vz = 0;
+          } else {
+            boom = true; // a direct hit (or, stuck on the level, an enemy walking into it)
+          }
+        }
+      }
     }
     // One "tonk" per tick at most, and only for real hits: rolling makes
     // tiny impacts on every tick, and a sound for each would be a buzz.
@@ -262,6 +333,14 @@ export function stepDynamite(
       const push = d.rocket ? tuning.rocketSelfPushScale : d.mini ? tuning.clusterDamageScale : 1; // "Razzo": a stronger dynamite jump
       const damage = bonus * (d.mini ? tuning.clusterDamageScale : 1) * d.power; // × Mano del morto
       explode(player, { x: d.x, y: d.y + r, z: d.z }, dynamiteBlast(d.holy, d.radius, damage, push), world, entities, events);
+      // Card "Reazione a catena": every other stick of yours near the blast goes off a moment later.
+      if (hasCard(player, 'cluster') && !d.hostile) {
+        const delay = Math.max(1, Math.round(tuning.chainDelay * TICK_RATE));
+        for (const o of sticks) {
+          if (o === d || o.hostile) continue;
+          if (Math.hypot(o.x - d.x, o.y - d.y, o.z - d.z) <= tuning.chainRadius) o.fuseTicks = Math.min(o.fuseTicks, delay);
+        }
+      }
       // "A grappolo": the mini sticks fly out of the blast.
       if (d.cluster) for (const m of clusterOf(d, nextId)) alive.push(m);
       continue;
@@ -270,6 +349,49 @@ export function stepDynamite(
     alive.push(d);
   }
   return alive;
+}
+
+/**
+ * Card "Razzo guidato": turns the rocket's velocity toward the point your
+ * crosshair is on (the first wall along your aim, or a far point in the sky),
+ * by at most guidedTurnRate degrees per second. The speed doesn't change, only
+ * the direction: the velocity is mixed with the wanted direction (a lerp of
+ * two unit vectors, renormalized) by the fraction maxTurn/angle, so a small
+ * correction is made in one tick and a big one takes several.
+ */
+function steer(d: Dynamite, p: PlayerState, world: World, dt: number): void {
+  const cosPitch = Math.cos(p.pitch);
+  const ax = -Math.sin(p.yaw) * cosPitch;
+  const ay = Math.sin(p.pitch);
+  const az = -Math.cos(p.yaw) * cosPitch;
+  const eyeY = p.y + currentEyeHeight(p);
+  const far = 80;
+  const wall = raycastBoxes(p.x, eyeY, p.z, ax, ay, az, far, world.boxes);
+  const wx = (wall ? wall.x : p.x + ax * far) - d.x;
+  const wy = (wall ? wall.y : eyeY + ay * far) - (d.y + DYNAMITE_RADIUS);
+  const wz = (wall ? wall.z : p.z + az * far) - d.z;
+  const want = Math.hypot(wx, wy, wz);
+  const speed = Math.hypot(d.vx, d.vy, d.vz);
+  if (want < 1e-3 || speed < 1e-3) return;
+  const ux = wx / want;
+  const uy = wy / want;
+  const uz = wz / want;
+  const cx = d.vx / speed;
+  const cy = d.vy / speed;
+  const cz = d.vz / speed;
+  const angle = Math.acos(Math.max(-1, Math.min(1, cx * ux + cy * uy + cz * uz)));
+  if (angle < 1e-4) return;
+  const t = Math.min(1, (tuning.guidedTurnRate * Math.PI / 180 * dt) / angle);
+  let nx = cx * (1 - t) + ux * t;
+  let ny = cy * (1 - t) + uy * t;
+  let nz = cz * (1 - t) + uz * t;
+  const len = Math.hypot(nx, ny, nz) || 1;
+  nx /= len;
+  ny /= len;
+  nz /= len;
+  d.vx = nx * speed;
+  d.vy = ny * speed;
+  d.vz = nz * speed;
 }
 
 /**
@@ -311,6 +433,11 @@ function clusterOf(d: Dynamite, nextId: () => number): Dynamite[] {
       mini: true,
       armTicks: 12, // 0.2 s
       hostile: false,
+      guided: false,
+      stuckTo: -1,
+      hostDx: 0,
+      hostDy: 0,
+      hostDz: 0,
     });
   }
   return out;
@@ -321,24 +448,26 @@ function clusterOf(d: Dynamite, nextId: () => number): Dynamite[] {
  * a grown hitbox? A ray along that little segment (it could pass through a
  * thin eye-bat between two sub-steps), or ending up inside one (the ray
  * doesn't report boxes it starts in). If so, the stick is moved to the
- * touching point: it blows up ON the enemy, not behind it.
+ * touching point (it blows up ON the enemy, not behind it) and the INDEX of
+ * the box is returned (-1 = nothing touched).
  */
-function touches(ax: number, ay: number, az: number, d: Dynamite, targets: Box[]): boolean {
-  if (targets.length === 0) return false;
+function touches(ax: number, ay: number, az: number, d: Dynamite, targets: Box[]): number {
+  if (targets.length === 0) return -1;
   const bx = d.x;
   const by = d.y + DYNAMITE_RADIUS;
   const bz = d.z;
-  for (const t of targets) {
-    if (bx > t.minX && bx < t.maxX && by > t.minY && by < t.maxY && bz > t.minZ && bz < t.maxZ) return true;
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    if (bx > t.minX && bx < t.maxX && by > t.minY && by < t.maxY && bz > t.minZ && bz < t.maxZ) return i;
   }
   const len = Math.hypot(bx - ax, by - ay, bz - az);
-  if (len < 1e-6) return false;
+  if (len < 1e-6) return -1;
   const hit = raycastBoxes(ax, ay, az, (bx - ax) / len, (by - ay) / len, (bz - az) / len, len, targets);
-  if (!hit) return false;
+  if (!hit) return -1;
   d.x = hit.x;
   d.y = hit.y - DYNAMITE_RADIUS;
   d.z = hit.z;
-  return true;
+  return hit.index;
 }
 
 /**

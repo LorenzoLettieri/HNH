@@ -163,15 +163,28 @@ export function stepGame(
   if (bobby || parry) batProjectiles(game.projectiles, game.player, events);
   stepNapalmTrail(game, world, dt);
   // Fire and wall slams from the shotgun's cards: their kills are yours too.
-  stepStatus(game.player, game.entities, events);
+  stepStatus(game.player, game.entities, events, world);
   // The launcher fired: a new stick leaves the barrel (weapon.ts only reports the shot).
   for (let i = firstNewEvent; i < events.length; i++) {
     const e = events[i];
-    if (e.type === 'fire' && e.weapon === 'dynamite') game.dynamite.push(throwDynamite(game.player, world, game.nextEntityId++));
+    if (e.type === 'fire' && e.weapon === 'dynamite') {
+      // Card "Salva": a rocket shot is three rockets in a fan (the left and right ones are extras: one stick of ammo).
+      const salvo = hasCard(game.player, 'rocket') && hasCard(game.player, 'salvo');
+      for (const turn of salvo ? [-tuning.salvoSpread, 0, tuning.salvoSpread] : [0]) {
+        game.dynamite.push(throwDynamite(game.player, world, game.nextEntityId++, turn));
+      }
+    }
   }
   // Your dynamite: its explosions are your hits too (score, drops, style).
   const beforeSticks = events.length;
-  game.dynamite = stepDynamite(game.dynamite, game.player, world, game.entities, dt, events, () => game.nextEntityId++);
+  // The launcher's alternate fire: "Razzo guidato" steers while it's held, "Detonatore" sets the stuck sticks off on the press.
+  const launcher = game.player.weapon === 'dynamite' && !game.player.meleeDrawn;
+  const control = {
+    steerHeld: cmd.altFire,
+    detonate: launcher && cmd.altFire && !game.player.detonatorPrev && hasCard(game.player, 'detonator'),
+  };
+  game.player.detonatorPrev = cmd.altFire;
+  game.dynamite = stepDynamite(game.dynamite, game.player, world, game.entities, dt, events, () => game.nextEntityId++, control);
   // A holy-water stick blew up: the water splashes down and burns (same idea
   // as the sticks: the explosion only reports, the game creates the pool).
   for (let i = beforeSticks; i < events.length; i++) {

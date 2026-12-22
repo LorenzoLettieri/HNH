@@ -4,6 +4,7 @@
 // - "Pogo": the bounce up off an enemy: a springy boing and a puff under you.
 // - "Schianto dal cielo": the dive (rushing wind) and the shockwave where you
 //   land: a ring of dirt as wide as the wave, the view shaken, a BOOM.
+// - "Onda di slancio": a strip of dirt along the wave's path, the view shaken.
 // - "Fionda": the rope lets go like a slingshot band.
 // (Parata uses the drink Bobby's sparks and TING, pactFx.ts; Arrivo di
 // stivale is a 'kickLand' of the boot, weaponFx.ts; the fire of Corda rovente
@@ -48,6 +49,18 @@ export function handleMeleeCardEvents(events: SimEvent[]): void {
       }
       blastShake(SLAM_SHAKE_MIN + (SLAM_SHAKE_MAX - SLAM_SHAKE_MIN) * size);
       playSkySlam(size);
+    } else if (e.type === 'momentumWave') {
+      // A strip of dirt along the wave's path: puffs every meter, thrown to the sides and up.
+      const steps = Math.max(2, Math.round(e.length));
+      for (let i = 1; i <= steps; i++) {
+        const along = (i / steps) * e.length;
+        for (const side of [-1, 1]) {
+          point.set(e.x + e.dx * along - e.dz * side * e.width * 0.5, e.y + 0.1, e.z + e.dz * along + e.dx * side * e.width * 0.5);
+          spawnDirt(point, dir.set(-e.dz * side, 0.8, e.dx * side).normalize(), 3);
+        }
+      }
+      blastShake(0.6);
+      playSkySlam(0.4);
     } else if (e.type === 'hookRelease' && e.sling) {
       playSling();
     }

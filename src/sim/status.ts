@@ -14,15 +14,18 @@ import { secondsToTicks, tuning } from './config';
 import { damage, isAlive, isEnemy, type Entity } from './entities';
 import type { HitSource, SimEvent } from './events';
 import type { PlayerState } from './player';
+import { burnBlast, explode } from './explosion';
+import { hitCenter } from './gunDamage';
+import { hasCard } from './upgrades';
 
-export function stepStatus(player: PlayerState, entities: Entity[], events: SimEvent[]): void {
+export function stepStatus(player: PlayerState, entities: Entity[], events: SimEvent[], world: World): void {
   for (const e of entities) {
     if (!isEnemy(e) || !isAlive(e)) {
       e.burnTicks = 0;
       e.slamTicks = 0;
       continue;
     }
-    stepBurn(player, e, events);
+    stepBurn(player, e, entities, world, events);
     stepSlam(player, e, entities, events);
   }
 }
@@ -106,7 +109,7 @@ export function markSlam(e: Entity, source: 'shotgun' | 'lasso' = 'shotgun'): vo
  * relights the enemy every tick, restarting burnTicks; if the chunks were
  * timed on burnTicks, they would never come.
  */
-function stepBurn(player: PlayerState, e: Entity, events: SimEvent[]): void {
+function stepBurn(player: PlayerState, e: Entity, entities: Entity[], world: World, events: SimEvent[]): void {
   if (!e.burnTicks) return;
   e.burnTicks--;
   e.burnClock = (e.burnClock ?? 0) + 1;
@@ -114,7 +117,18 @@ function stepBurn(player: PlayerState, e: Entity, events: SimEvent[]): void {
   const interval = Math.max(1, secondsToTicks(holy ? tuning.holyBurnInterval : tuning.dragonBurnInterval));
   if (e.burnClock < interval) return;
   e.burnClock = 0;
-  hurt(player, e, holy ? tuning.holyBurnDamage : tuning.dragonBurnDamage, events, holy ? 'dynamite' : 'shotgun');
+  const killed = hurt(player, e, holy ? tuning.holyBurnDamage : tuning.dragonBurnDamage, events, holy ? 'dynamite' : 'shotgun');
+  // Card "Rosata ardente": an enemy that dies of the ordinary fire blows up and
+  // sets fire to everyone in the blast (their own deaths will do the same: a chain).
+  if (killed && !holy && hasCard(player, 'dragonBreath')) {
+    const c = hitCenter(e);
+    explode(player, c, burnBlast(), world, entities, events);
+    for (const o of entities) {
+      if (o === e || !isEnemy(o) || !isAlive(o)) continue;
+      const oc = hitCenter(o);
+      if (Math.hypot(oc.x - c.x, oc.y - c.y, oc.z - c.z) <= tuning.burnBlastRadius) ignite(o);
+    }
+  }
 }
 
 /**
@@ -149,7 +163,7 @@ function stepSlam(player: PlayerState, e: Entity, entities: Entity[], events: Si
 }
 
 /** Damage from a status, reported as a hit of the gun that caused it (score, coins, style count it as yours). */
-function hurt(player: PlayerState, e: Entity, amount: number, events: SimEvent[], source: HitSource = 'shotgun'): void {
+function hurt(player: PlayerState, e: Entity, amount: number, events: SimEvent[], source: HitSource = 'shotgun'): boolean {
   const killed = damage(e, amount);
   events.push({
     type: 'hit',
@@ -162,4 +176,5 @@ function hurt(player: PlayerState, e: Entity, amount: number, events: SimEvent[]
     distance: Math.hypot(e.x - player.x, e.z - player.z),
     target: e.type,
   });
+  return killed;
 }

@@ -183,6 +183,38 @@ export const tuning = {
   quickscopeWindow: 0.2,
   /** Card "Marchio": damage × this on a marked enemy. */
   markMultiplier: 2,
+  /** Card "Condanna": most enemies marked at once, and the share of a hit on a marked one that every OTHER marked enemy takes. */
+  markMax: 5,
+  condemnShare: 0.5,
+  /**
+   * Card "Dead Eye": critical revolver hits that fill the meter, the most enemies one burst locks onto,
+   * and how much in front of you an enemy must be to be locked (dot product with the aim: 0.5 = within 60°).
+   */
+  deadEyeCrits: 5,
+  deadEyeMaxTargets: 8,
+  deadEyeCone: 0.5,
+  /** Card "Ricochet a catena": how many times the bullet bounces from body to body. */
+  ricochetBounces: 4,
+  /** Card "Rampa di piombo": a shot that hits the floor within floorBlastReach m of you blows up (radius m, damage at the center). */
+  floorBlastReach: 3,
+  floorBlastRadius: 3,
+  floorBlastDamage: 100,
+  /** Card "Rosata ardente": an enemy that dies burning blows up (radius m, damage) and sets fire to whoever is in it. */
+  burnBlastRadius: 2,
+  burnBlastDamage: 60,
+  /** Card "Perforante": walls up to this thick (m) don't stop the bullet; at most wallbangMax of them in a row. */
+  wallbangThickness: 0.3,
+  wallbangMax: 3,
+  /** Card "Salva": the rockets' spread (radians, left and right of the aim). */
+  salvoSpread: 0.12,
+  /** Card "Razzo guidato": how fast (degrees per second) the rocket turns toward your aim while you hold the alternate fire, and its burn time × this. */
+  guidedTurnRate: 220,
+  guidedTimeScale: 3,
+  /** Card "Detonatore": seconds between one stuck stick going off and the next (a rattle, not one bang). */
+  detonatorStagger: 0.07,
+  /** Card "Reazione a catena": a blast sets off every other stick of yours within chainRadius m, after chainDelay s. */
+  chainRadius: 4,
+  chainDelay: 0.05,
   /** Card "Miccia corta": the dynamite's fuse × this (0.5 = it blows up in half the time). */
   shortFuseScale: 0.5,
   /** Card "Botte di polvere": the dynamite's blast radius × this. */
@@ -573,6 +605,13 @@ export const tuning = {
   momentumFrom: 9,
   momentumStep: 3,
   momentumMaxMultiplier: 4,
+  /** Card "Onda di slancio": at the maximum momentum the swing sends a wave along the ground (length and width in m, damage, push m/s). */
+  momentumWaveLength: 12,
+  momentumWaveWidth: 3,
+  momentumWaveDamage: 100,
+  momentumWavePush: 10,
+  /** Card "Catena aerea": each earlier shovel hit in the same flight adds this share to the Sky slam's damage. */
+  airChainSlamBonus: 0.5,
   /** Card "Pogo": upward speed a shovel hit in mid-air gives you, m/s (a jump is 7). */
   pogoBounce: 9,
   /**
@@ -651,6 +690,8 @@ export const tuning = {
   slingshotBoost: 9,
   /** Card "Laccio doppio": the second enemy must be within this many meters of the first. */
   doubleLoopRadius: 4,
+  /** Card "Laccio multiplo": the loop closes on this many enemies at most. */
+  loopMax: 4,
   /**
    * Card "Strattone che schianta": seconds a yanked enemy stays dangerous,
    * the damage it takes (and gives) hitting a wall or another enemy, and how
