@@ -16,6 +16,11 @@
 // World.ground) decide. The box's `look` (its texture) becomes one of four
 // sounds: dirt, stone, wood, metal (SURFACE_OF below).
 //
+// THE SLIDE: not an event but a STATE (player.sliding). We watch it change:
+// false → true = the slide starts (a drop and a whoosh, then the looped scrape
+// starts), true → false = it ends (the loop fades out). In between, every frame,
+// the loop gets the speed (brighter when faster) and the surface under you.
+//
 // THE WALL of a wall jump: the event carries the wall's normal (nx, nz,
 // pointing at you). A point just behind you along −normal, at chest height,
 // is inside the wall's box: that box's look is the material. The same normal
@@ -28,7 +33,7 @@ import type { PlayerState } from '../sim/player';
 import type { Box, World } from '../sim/world';
 import { surfaceAt } from '../sim/world';
 import { TICK_DT, tuning } from '../sim/config';
-import { playFootstep, playJump, playWallJump, type FootSurface } from '../audio/sfx';
+import { playFootstep, playJump, playSlideLoop, playSlideStart, playWallJump, type FootSurface, type SlideSound } from '../audio/sfx';
 import { alignStep, stepPhase } from './cameraFeel';
 
 /** Below this ground speed (m/s) no steps: standing, or just nudging. */
@@ -54,6 +59,11 @@ const JUMP_REACH = 0.6;
 /** Jump and wall jump volumes (a wall jump is a kick: louder than a step). */
 const JUMP_VOLUME = 0.6;
 const WALL_JUMP_VOLUME = 0.85;
+/** The slide: the drop at its start, and the scrape's level. */
+const SLIDE_START_VOLUME = 0.6;
+const SLIDE_VOLUME = 0.5;
+/** The scrape's speed scale: at this speed (m/s) it's at its brightest. */
+const SLIDE_FULL_SPEED = 14;
 /** How far to the side the wall kick sounds (-1..1 at most). */
 const WALL_PAN = 0.6;
 /**
@@ -90,6 +100,7 @@ const SURFACE_OF: Record<NonNullable<Box['look']>, FootSurface> = {
 
 export function createFootsteps(world: World) {
   let lastHalf = Math.floor(stepPhase() / Math.PI);
+  let slide: SlideSound | null = null; // the looped scrape, while you slide
 
   /**
    * The sound of what's under the player's feet: the highest top from `below`
@@ -165,6 +176,21 @@ export function createFootsteps(world: World) {
           step(p, e.drop >= HEAVY_DROP);
         }
       }
+      // The slide: start, drive, stop.
+      if (p.sliding && !slide) {
+        const surface = surfaceUnder(p, JUMP_REACH);
+        playSlideStart(surface, SLIDE_START_VOLUME);
+        slide = playSlideLoop(surface);
+      } else if (!p.sliding && slide) {
+        slide.stop();
+        slide = null;
+      }
+      if (slide) {
+        // Off a ledge mid-slide: silent for a moment, not stopped (it lands still sliding).
+        const speed = Math.hypot(p.vx, p.vz) / SLIDE_FULL_SPEED;
+        slide.set(speed, surfaceUnder(p), p.onGround ? SLIDE_VOLUME : 0);
+      }
+
       const half = Math.floor(stepPhase() / Math.PI);
       const crossed = half !== lastHalf; // φ passed a multiple of π: a foot just landed
       lastHalf = half;

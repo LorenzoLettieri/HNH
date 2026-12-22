@@ -891,6 +891,12 @@ export function createDebugPanel(options: {
   feel.number(cameraFeelSettings, 'moveStiffness', 20, 800, 10);
   feel.number(cameraFeelSettings, 'moveDamping', 0.1, 1.5, 0.05);
   feel.number(cameraFeelSettings, 'moveSnap', 0, 1, 0.05);
+  feel.number(cameraFeelSettings, 'slideEyeRate', 5, 80, 1);
+  feel.number(cameraFeelSettings, 'slideDrop', 0, 0.4, 0.01);
+  feel.number(cameraFeelSettings, 'slideDropStiffness', 20, 800, 10);
+  feel.number(cameraFeelSettings, 'slideDropDamping', 0.1, 1.5, 0.05);
+  feel.number(cameraFeelSettings, 'slideRumble', 0, 2, 0.05);
+  feel.number(cameraFeelSettings, 'slideRumbleSpeed', 2, 30, 0.5);
   feel.button('Copy values', () => copyToClipboard(toSource(cameraFeelSettings)));
 
   // --- Post-processing ---

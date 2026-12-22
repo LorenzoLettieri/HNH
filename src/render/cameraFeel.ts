@@ -10,6 +10,9 @@
 // - a wall jump throws the head AWAY from the wall (roll), a bit up, and
 //   widens the FOV for an instant; a jump nods the view up a little
 //   (moveKick: one more kicked spring, like the shot's punch);
+// - a slide DROPS the eyes at once, past the crouched height and back up
+//   (a kicked spring on the eye height), and the ground rumbles under you
+//   while you slide (a small shake that grows with speed);
 // - walking on the ground the head bobs (view bobbing): a dip at every
 //   footfall, a sway from one foot to the other, a little roll and nod.
 //
@@ -117,6 +120,19 @@ export const cameraFeelSettings = {
   moveDamping: 0.4,
   /** The share of the kick in the very frame (1 = all at once, 0 = it eases in). */
   moveSnap: 0.35,
+  /**
+   * SLIDE: when it starts the eyes go down to the crouched height FAST
+   * (slideEyeRate instead of eyeRate) and a spring throws them slideDrop
+   * meters further, then back up with a small bounce (slideDropStiffness,
+   * slideDropDamping): you hit the ground, you don't glide down to it.
+   */
+  slideEyeRate: 40,
+  slideDrop: 0.12,
+  slideDropStiffness: 220,
+  slideDropDamping: 0.35,
+  /** The rumble while sliding at slideRumbleSpeed m/s: the view shakes this many degrees (less when slower). */
+  slideRumble: 0.25,
+  slideRumbleSpeed: 12,
   /** Crouched, aiming: this share of the bob. */
   bobCrouched: 0.6,
   bobAimed: 0.3,
@@ -145,6 +161,10 @@ const shot = { pitch: 0, pitchVel: 0, roll: 0, rollVel: 0, fov: 0, fovVel: 0 };
 let fovPunch = 0; // degrees the shot (and the wall jump) add to the FOV right now
 // Move kick: the same kind of spring, for pitch, roll (radians) and FOV (degrees).
 const move = { pitch: 0, pitchVel: 0, roll: 0, rollVel: 0, fov: 0, fovVel: 0 };
+// Slide: the eyes' extra drop (meters, its spring speed), the state a frame ago, the rumble's clock.
+const drop = { y: 0, vel: 0 };
+let wasSliding = false;
+let rumbleTime = 0;
 let bobPhase = 0; // the step phase φ: a footfall every π
 let bobAmount = 0; // 0 = no bob, 1 = running at full speed (smoothed)
 
@@ -328,6 +348,20 @@ export function updateCameraFeel(
     move.fovVel += (-mk * move.fov - mc * move.fovVel) * h;
     move.fov += move.fovVel * h;
   }
+  // The slide's drop: kicked when the slide starts, then the same kind of spring.
+  if (player.sliding && !wasSliding && player.onGround) {
+    const { jump, speed } = springKick(s.slideDropStiffness, s.slideDropDamping, 0.3);
+    drop.y += s.slideDrop * jump * videoSettings.shake;
+    drop.vel += s.slideDrop * speed * videoSettings.shake;
+  }
+  wasSliding = player.sliding;
+  const dk = s.slideDropStiffness;
+  const dc = 2 * s.slideDropDamping * Math.sqrt(dk);
+  for (let left = Math.min(dt, 0.1); left > 0; left -= ELASTIC_STEP) {
+    const h = Math.min(left, ELASTIC_STEP);
+    drop.vel += (-dk * drop.y - dc * drop.vel) * h;
+    drop.y += drop.vel * h;
+  }
   // (Looking through the scope a widening FOV would read as the zoom slipping: much less of it.)
   fovPunch = (shot.fov + move.fov) * (1 - 0.8 * ads);
   const punched = zoomed + fovPunch;
@@ -369,15 +403,24 @@ export function updateCameraFeel(
   const bobRoll = THREE.MathUtils.degToRad(s.bobRoll) * foot * bobAmount;
   const bobNod = -THREE.MathUtils.degToRad(s.bobNod) * footfall * bobAmount;
 
-  camera.rotation.z = roll + snap.roll + shot.roll + move.roll + bobRoll + jitter();
-  camera.rotation.x += snap.pitch + shot.pitch + move.pitch + bobNod + jitter();
+  // The slide's rumble: not random every frame (at 144 fps that's a buzz, not a
+  // rumble) but a sum of two sines at unrelated rates, 17 and 29 Hz: a fast,
+  // irregular shake, as strong as you are fast, only with the boots on the ground.
+  rumbleTime += dt;
+  const sliding = player.sliding && player.onGround ? Math.min(speed / s.slideRumbleSpeed, 1) : 0;
+  const rumble = THREE.MathUtils.degToRad(s.slideRumble) * sliding * videoSettings.shake;
+  const rumbleX = rumble * (0.6 * Math.sin(rumbleTime * 2 * Math.PI * 17) + 0.4 * Math.sin(rumbleTime * 2 * Math.PI * 29 + 1.3));
+  const rumbleZ = rumble * (0.6 * Math.sin(rumbleTime * 2 * Math.PI * 23 + 0.7) + 0.4 * Math.sin(rumbleTime * 2 * Math.PI * 31));
+
+  camera.rotation.z = roll + snap.roll + shot.roll + move.roll + bobRoll + rumbleZ + jitter();
+  camera.rotation.x += snap.pitch + shot.pitch + move.pitch + bobNod + rumbleX + jitter();
   camera.rotation.y += jitter();
 
   // 4. Eye height: glide toward standing or crouched height, minus the bob's dip.
   const targetEye = player.crouched ? tuning.crouchEyeHeight : tuning.eyeHeight;
-  eyeHeight = approach(eyeHeight, targetEye, s.eyeRate, dt);
+  eyeHeight = approach(eyeHeight, targetEye, player.sliding ? s.slideEyeRate : s.eyeRate, dt);
   return {
-    height: eyeHeight - s.bobHeight * footfall * bobAmount,
+    height: eyeHeight - drop.y - s.bobHeight * footfall * bobAmount,
     side: s.bobSide * foot * bobAmount,
   };
 }

@@ -743,6 +743,135 @@ export function playWallJump(surface: FootSurface, pan: number, volume: number):
 }
 
 /**
+ * The slide's sound, per surface: how bright the scrape is (lowpass cutoff
+ * at full speed, Hz), how much grit (high crackles: gravel, sand), how much
+ * low rumble (the body on hollow planks) and how much SCREECH (a narrow
+ * resonant band: boot heels on tin).
+ */
+const SLIDE_SURFACE: Record<FootSurface, { bright: number; grit: number; rumble: number; screech: number }> = {
+  dirt: { bright: 1600, grit: 0.35, rumble: 0.35, screech: 0 },
+  stone: { bright: 3200, grit: 0.5, rumble: 0.15, screech: 0 },
+  wood: { bright: 1400, grit: 0.1, rumble: 0.7, screech: 0 },
+  metal: { bright: 3600, grit: 0.1, rumble: 0.3, screech: 0.35 },
+};
+
+/** The slide's continuous sound, driven every frame by footsteps.ts. */
+export interface SlideSound {
+  /**
+   * `speed` 0..1 (1 = a fast slide), `surface` = what you're sliding on now
+   * (a slide can go from the street onto a boardwalk), `volume` = the overall
+   * level (0 = in the air for an instant: it goes quiet but doesn't stop).
+   */
+  set(speed: number, surface: FootSurface, volume: number): void;
+  stop(): void;
+}
+
+/**
+ * Sliding on the ground: a LOOPED sound (like the fuse's hiss) made of three
+ * layers of the same noise, each through its own filter:
+ * - the SCRAPE: a lowpass whose cutoff follows the speed. That's the trick of
+ *   every engine and wind sound: faster = brighter (more high frequencies get
+ *   through), slower = duller, and the ear reads it as speed;
+ * - the GRIT: a highpass made to crackle by two square-wave oscillators on its
+ *   volume (13 and 29 Hz: unrelated rates, so it never sounds like a rhythm):
+ *   gravel and sand under the boots;
+ * - the RUMBLE: a very low lowpass, the body sliding on something hollow;
+ * - plus, on metal, a SCREECH: a narrow bandpass (high Q) that rings.
+ * The surface changes only the layers' levels, so going from dirt onto planks
+ * is a smooth glide (setTargetAtTime) and not a cut. `stop` fades it out.
+ */
+export function playSlideLoop(surface: FootSurface): SlideSound {
+  if (!ctx) return { set: () => {}, stop: () => {} };
+  const audio = ctx;
+  const t0 = audio.currentTime;
+  const src = audio.createBufferSource();
+  src.buffer = noiseBuffer;
+  src.loop = true;
+  const master = audio.createGain();
+  master.gain.value = 0;
+  master.connect(world);
+
+  const scrapeFilter = audio.createBiquadFilter();
+  scrapeFilter.type = 'lowpass';
+  scrapeFilter.Q.value = 0.7;
+  const scrape = audio.createGain();
+  src.connect(scrapeFilter).connect(scrape).connect(master);
+
+  const gritFilter = audio.createBiquadFilter();
+  gritFilter.type = 'highpass';
+  gritFilter.frequency.value = 3500;
+  const crackle = audio.createGain();
+  crackle.gain.value = 0.5;
+  const grit = audio.createGain();
+  src.connect(gritFilter).connect(crackle).connect(grit).connect(master);
+  const wobbles: OscillatorNode[] = [];
+  for (const [rate, depth] of [[13, 0.35], [29, 0.3]]) {
+    const lfo = audio.createOscillator();
+    lfo.type = 'square';
+    lfo.frequency.value = rate;
+    const amount = audio.createGain();
+    amount.gain.value = depth;
+    lfo.connect(amount).connect(crackle.gain);
+    lfo.start(t0);
+    wobbles.push(lfo);
+  }
+
+  const rumbleFilter = audio.createBiquadFilter();
+  rumbleFilter.type = 'lowpass';
+  rumbleFilter.frequency.value = 160;
+  const rumble = audio.createGain();
+  src.connect(rumbleFilter).connect(rumble).connect(master);
+
+  const screechFilter = audio.createBiquadFilter();
+  screechFilter.type = 'bandpass';
+  screechFilter.Q.value = 9;
+  const screech = audio.createGain();
+  src.connect(screechFilter).connect(screech).connect(master);
+
+  src.start(t0, Math.random() * 0.5);
+  let stopped = false;
+  const sound: SlideSound = {
+    set(speed, surf, volume) {
+      if (stopped) return;
+      const now = audio.currentTime;
+      const k = SLIDE_SURFACE[surf];
+      const v = Math.max(0, Math.min(1, speed));
+      const glide = 0.04; // seconds: fast enough to follow, slow enough not to click
+      master.gain.setTargetAtTime(volume * (0.25 + 0.75 * v), now, glide);
+      scrapeFilter.frequency.setTargetAtTime(250 + k.bright * v, now, glide);
+      scrape.gain.setTargetAtTime(0.5, now, glide);
+      grit.gain.setTargetAtTime(k.grit * v, now, glide);
+      rumble.gain.setTargetAtTime(k.rumble * 1.6, now, glide);
+      screechFilter.frequency.setTargetAtTime(1500 + 900 * v, now, glide);
+      screech.gain.setTargetAtTime(k.screech * v, now, glide);
+    },
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      const now = audio.currentTime;
+      master.gain.setTargetAtTime(0, now, 0.06); // the slide dies out, it doesn't cut
+      src.stop(now + 0.4);
+      for (const o of wobbles) o.stop(now + 0.4);
+    },
+  };
+  sound.set(1, surface, 0);
+  return sound;
+}
+
+/**
+ * The slide starts: you DROP onto the ground (a heavy contact of the boots, a
+ * low thud: the body going down) and a whoosh that falls (high → low: the
+ * opposite of the jump's, going down instead of up).
+ */
+export function playSlideStart(surface: FootSurface, volume: number): void {
+  const out = placeSound({ volume, pan: 0 });
+  if (!out) return;
+  bootContact(out, surface, 0, 1.1, 0.8);
+  thump({ out, duration: 0.14, volume: 0.4, from: 110 * vary(), to: 45 });
+  airWhoosh(out, 0, 0.25, 1500, 450, 0.22, 0.03);
+}
+
+/**
  * Ghoul groan: a low buzzing "voice" (sawtooth wave) with a wobble
  * (vibrato: a slow oscillator modulating the pitch), filtered to sound like
  * a throat, plus some breath noise. Pitch and length vary every time.
