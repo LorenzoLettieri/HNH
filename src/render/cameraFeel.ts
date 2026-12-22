@@ -7,6 +7,9 @@
 // - firing punches the view up, tilts it a little and widens the FOV for an
 //   instant (shotKick: the gun's numbers are in weapons/recoil.ts);
 // - aiming down the carbine's sights narrows the FOV: a zoom;
+// - a wall jump throws the head AWAY from the wall (roll), a bit up, and
+//   widens the FOV for an instant; a jump nods the view up a little
+//   (moveKick: one more kicked spring, like the shot's punch);
 // - walking on the ground the head bobs (view bobbing): a dip at every
 //   footfall, a sway from one foot to the other, a little roll and nod.
 //
@@ -33,6 +36,7 @@
 import * as THREE from 'three';
 import { tuning } from '../sim/config';
 import type { PlayerState } from '../sim/player';
+import type { SimEvent } from '../sim/events';
 import { adsAmount } from '../sim/weapon';
 import { ELASTIC_STEP, springKick } from './weapons/elastic';
 import { videoSettings } from './videoSettings';
@@ -94,6 +98,25 @@ export const cameraFeelSettings = {
   /** Step phase speed, radians per second: bobRate + bobRatePerSpeed × speed (a footfall every π). */
   bobRate: 4,
   bobRatePerSpeed: 0.9,
+  /**
+   * MOVE KICK (moveKick): a wall jump rolls the view away from the wall by
+   * wallJumpRoll degrees (all of it with the wall right beside you, nothing
+   * with the wall straight behind), pitches it up by wallJumpPitch and widens
+   * the FOV by wallJumpFov degrees; a jump pitches it up by jumpPitch (a slide
+   * jump by slideJumpPitch, a bunny hop by hopPitch: the hops come in a row,
+   * they must not make the view seasick).
+   */
+  wallJumpRoll: 6,
+  wallJumpPitch: 1.5,
+  wallJumpFov: 3,
+  jumpPitch: 0.7,
+  hopPitch: 0.35,
+  slideJumpPitch: 1.2,
+  /** The spring that brings the view back: soft and bouncy (it overshoots a little the other way). */
+  moveStiffness: 140,
+  moveDamping: 0.4,
+  /** The share of the kick in the very frame (1 = all at once, 0 = it eases in). */
+  moveSnap: 0.35,
   /** Crouched, aiming: this share of the bob. */
   bobCrouched: 0.6,
   bobAimed: 0.3,
@@ -119,7 +142,9 @@ const snap = { pitch: 0, pitchVel: 0, roll: 0, rollVel: 0 };
 let shake = 0; // current shake amplitude, radians
 // Shot punch: the same kind of spring, for pitch, roll (radians) and FOV (degrees).
 const shot = { pitch: 0, pitchVel: 0, roll: 0, rollVel: 0, fov: 0, fovVel: 0 };
-let fovPunch = 0; // degrees the shot adds to the FOV right now
+let fovPunch = 0; // degrees the shot (and the wall jump) add to the FOV right now
+// Move kick: the same kind of spring, for pitch, roll (radians) and FOV (degrees).
+const move = { pitch: 0, pitchVel: 0, roll: 0, rollVel: 0, fov: 0, fovVel: 0 };
 let bobPhase = 0; // the step phase φ: a footfall every π
 let bobAmount = 0; // 0 = no bob, 1 = running at full speed (smoothed)
 
@@ -159,6 +184,48 @@ export function shotKick(up: number, roll: number, fov: number): void {
   shot.rollVel += side * roll * speed;
   shot.fov += fov * jump;
   shot.fovVel += fov * speed;
+}
+
+/**
+ * A movement "punch" on the view: kicks the move spring so that it peaks at
+ * `pitch`, `roll` (radians) and `fov` (degrees), then it springs back.
+ */
+function kickMove(pitch: number, roll: number, fov: number): void {
+  const s = cameraFeelSettings;
+  const { jump, speed } = springKick(s.moveStiffness, s.moveDamping, s.moveSnap);
+  // The menu: "Scossoni della vista" scales it all, "Inclinazione della vista" switches the roll off.
+  pitch *= videoSettings.shake;
+  roll *= videoSettings.viewRoll ? videoSettings.shake : 0;
+  fov *= videoSettings.shake;
+  move.pitch += pitch * jump;
+  move.pitchVel += pitch * speed;
+  move.roll += roll * jump;
+  move.rollVel += roll * speed;
+  move.fov += fov * jump;
+  move.fovVel += fov * speed;
+}
+
+/**
+ * Reads this frame's movement events and kicks the view (main.ts calls it).
+ * WALL JUMP: the event carries the wall's normal (nx, nz, pointing at you).
+ * Which side was the wall? The dot product of the direction TO the wall (−n)
+ * with the view's "right" (cos yaw, −sin yaw): +1 = on your right, −1 = on
+ * your left, 0 = in front or behind. The head is thrown away from it: wall on
+ * the right → the head tilts left, a positive roll (rotation.z > 0 turns the
+ * camera counterclockwise: the horizon tilts as if your head leaned left).
+ * Pitch: positive rotation.x = looking up.
+ */
+export function handleMoveEvents(events: SimEvent[], yaw: number): void {
+  const s = cameraFeelSettings;
+  const deg = THREE.MathUtils.degToRad;
+  for (const e of events) {
+    if (e.type === 'wallJump') {
+      const side = -e.nx * Math.cos(yaw) + e.nz * Math.sin(yaw);
+      kickMove(deg(s.wallJumpPitch), deg(s.wallJumpRoll) * side, s.wallJumpFov);
+    } else if (e.type === 'jump') {
+      kickMove(deg(e.slide ? s.slideJumpPitch : e.hop ? s.hopPitch : s.jumpPitch), 0, 0);
+    }
+  }
 }
 
 /**
@@ -249,8 +316,20 @@ export function updateCameraFeel(
     shot.fovVel += (-k * shot.fov - c * shot.fovVel) * h;
     shot.fov += shot.fovVel * h;
   }
+  // The move kick: the same steps with its own, softer spring.
+  const mk = s.moveStiffness;
+  const mc = 2 * s.moveDamping * Math.sqrt(mk);
+  for (let left = Math.min(dt, 0.1); left > 0; left -= ELASTIC_STEP) {
+    const h = Math.min(left, ELASTIC_STEP);
+    move.pitchVel += (-mk * move.pitch - mc * move.pitchVel) * h;
+    move.pitch += move.pitchVel * h;
+    move.rollVel += (-mk * move.roll - mc * move.rollVel) * h;
+    move.roll += move.rollVel * h;
+    move.fovVel += (-mk * move.fov - mc * move.fovVel) * h;
+    move.fov += move.fovVel * h;
+  }
   // (Looking through the scope a widening FOV would read as the zoom slipping: much less of it.)
-  fovPunch = shot.fov * (1 - 0.8 * ads);
+  fovPunch = (shot.fov + move.fov) * (1 - 0.8 * ads);
   const punched = zoomed + fovPunch;
   if (Math.abs(camera.fov - punched) > 0.01) {
     camera.fov = punched;
@@ -290,8 +369,8 @@ export function updateCameraFeel(
   const bobRoll = THREE.MathUtils.degToRad(s.bobRoll) * foot * bobAmount;
   const bobNod = -THREE.MathUtils.degToRad(s.bobNod) * footfall * bobAmount;
 
-  camera.rotation.z = roll + snap.roll + shot.roll + bobRoll + jitter();
-  camera.rotation.x += snap.pitch + shot.pitch + bobNod + jitter();
+  camera.rotation.z = roll + snap.roll + shot.roll + move.roll + bobRoll + jitter();
+  camera.rotation.x += snap.pitch + shot.pitch + move.pitch + bobNod + jitter();
   camera.rotation.y += jitter();
 
   // 4. Eye height: glide toward standing or crouched height, minus the bob's dip.

@@ -882,6 +882,15 @@ export function createDebugPanel(options: {
   feel.number(cameraFeelSettings, 'bobRatePerSpeed', 0, 3, 0.05);
   feel.number(cameraFeelSettings, 'bobCrouched', 0, 1, 0.05);
   feel.number(cameraFeelSettings, 'bobAimed', 0, 1, 0.05);
+  feel.number(cameraFeelSettings, 'wallJumpRoll', 0, 20, 0.5);
+  feel.number(cameraFeelSettings, 'wallJumpPitch', 0, 8, 0.1);
+  feel.number(cameraFeelSettings, 'wallJumpFov', 0, 15, 0.5);
+  feel.number(cameraFeelSettings, 'jumpPitch', 0, 5, 0.05);
+  feel.number(cameraFeelSettings, 'hopPitch', 0, 5, 0.05);
+  feel.number(cameraFeelSettings, 'slideJumpPitch', 0, 5, 0.05);
+  feel.number(cameraFeelSettings, 'moveStiffness', 20, 800, 10);
+  feel.number(cameraFeelSettings, 'moveDamping', 0.1, 1.5, 0.05);
+  feel.number(cameraFeelSettings, 'moveSnap', 0, 1, 0.05);
   feel.button('Copy values', () => copyToClipboard(toSource(cameraFeelSettings)));
 
   // --- Post-processing ---

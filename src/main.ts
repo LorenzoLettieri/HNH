@@ -21,7 +21,7 @@ import { random } from './sim/random';
 import { DEFAULT_LEVEL, LEVELS } from './levels';
 import { triggerLandingDip, updateLandingDip } from './render/landingDip';
 import { onVideoChange, videoSettings } from './render/videoSettings';
-import { lookScale, updateCameraFeel } from './render/cameraFeel';
+import { handleMoveEvents, lookScale, updateCameraFeel } from './render/cameraFeel';
 import { createGroundMeshes, createLevelMeshes, loadMaterials } from './render/materials';
 import { createDecalMeshes } from './render/decals';
 import { ATMOSPHERES, DEVIL_NIGHT, FIRE_ECLIPSE, mixAtmosphere, type Atmosphere } from './render/atmospheres';
@@ -601,6 +601,7 @@ renderer.setAnimationLoop((now: number) => {
   lastViewPitch = view.pitch;
   camera.rotation.x = view.pitch + viewKick; // the punch is only visual: aim is unaffected
   camera.rotation.y = view.yaw;
+  handleMoveEvents(events, view.yaw); // wall jumps and jumps kick the view
   const eye = updateCameraFeel(camera, player, dt);
   footsteps.update(events, player, view.yaw); // a step every time the bob's phase passes a footfall
   controlSettings.lookScale = lookScale(camera); // zoomed in: slower mouse
