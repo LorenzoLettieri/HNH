@@ -599,15 +599,17 @@ renderer.setAnimationLoop((now: number) => {
   lastViewPitch = view.pitch;
   camera.rotation.x = view.pitch + viewKick; // the punch is only visual: aim is unaffected
   camera.rotation.y = view.yaw;
-  const eyeHeight = updateCameraFeel(camera, player, dt);
+  const eye = updateCameraFeel(camera, player, dt);
   controlSettings.lookScale = lookScale(camera); // zoomed in: slower mouse
   // Aimed down the sights the crosshair goes away: the sights ARE the crosshair.
   crosshair.style.opacity = adsAmount(player) > 0.6 ? '0' : '';
   updateScopeOverlay(player); // a reinforced carbine fully aimed: the view through the scope
+  // The bob's sway goes along the view's "right" (cos yaw, 0, −sin yaw), the
+  // same direction the camera feel uses for the strafe roll.
   camera.position.set(
-    prevPlayer.x + (player.x - prevPlayer.x) * alpha,
-    prevPlayer.y + (player.y - prevPlayer.y) * alpha + eyeHeight - updateLandingDip(dt) * videoSettings.shake,
-    prevPlayer.z + (player.z - prevPlayer.z) * alpha,
+    prevPlayer.x + (player.x - prevPlayer.x) * alpha + Math.cos(view.yaw) * eye.side,
+    prevPlayer.y + (player.y - prevPlayer.y) * alpha + eye.height - updateLandingDip(dt) * videoSettings.shake,
+    prevPlayer.z + (player.z - prevPlayer.z) * alpha - Math.sin(view.yaw) * eye.side,
   );
   // The sky follows the camera: you can never get closer to it.
   sky.position.copy(camera.position);

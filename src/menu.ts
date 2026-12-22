@@ -179,6 +179,7 @@ export function createMenu(options: { onPlay: () => void }): Menu {
   bindNumber('set-flashes', 'set-flashes-num', 'flashes');
   bindToggle('set-speed-fov', 'speedFov');
   bindToggle('set-view-roll', 'viewRoll');
+  bindToggle('set-view-bob', 'viewBob');
   bindSelect('set-crosshair-color', 'crosshairColor', (v) => v as Settings['crosshairColor']);
   bindNumber('set-crosshair-size', 'set-crosshair-size-num', 'crosshairSize');
   bindToggle('set-crosshair-outline', 'crosshairOutline');

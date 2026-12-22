@@ -31,6 +31,8 @@ export const videoSettings = {
   speedFov: true,
   /** The view tilts when strafing and sliding. */
   viewRoll: true,
+  /** The head bobs at every step (view bobbing, cameraFeel.ts). */
+  viewBob: true,
   crosshairColor: 'warm' as CrosshairColor,
   /** Crosshair size: 1, 2 or 3 times the pixels. */
   crosshairSize: 1,

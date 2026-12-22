@@ -79,6 +79,8 @@ export const settings = {
   speedFov: true,
   /** The view tilts when strafing and sliding. */
   viewRoll: true,
+  /** The head bobs at every step. */
+  viewBob: true,
   crosshairColor: 'warm' as CrosshairColor,
   crosshairSize: 1,
   crosshairOutline: false,
@@ -91,7 +93,7 @@ const DEFAULTS: Settings = { ...settings };
 /** The settings of the Video page, for its "Ripristina" button. */
 const VIDEO_KEYS = [
   'resolution', 'colorReduction', 'brightness', 'fog', 'fov', 'shake', 'flashes',
-  'speedFov', 'viewRoll', 'crosshairColor', 'crosshairSize', 'crosshairOutline',
+  'speedFov', 'viewRoll', 'viewBob', 'crosshairColor', 'crosshairSize', 'crosshairOutline',
 ] as const satisfies readonly (keyof Settings)[];
 
 /** Puts every video setting back to its default (and saves). */
@@ -128,6 +130,7 @@ function apply(): void {
   videoSettings.flashes = settings.flashes / 100;
   videoSettings.speedFov = settings.speedFov;
   videoSettings.viewRoll = settings.viewRoll;
+  videoSettings.viewBob = settings.viewBob;
   videoSettings.crosshairColor = settings.crosshairColor;
   videoSettings.crosshairSize = settings.crosshairSize;
   videoSettings.crosshairOutline = settings.crosshairOutline;

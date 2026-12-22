@@ -6,7 +6,24 @@
 // - getting hit snaps the head away from the hit (a damped spring);
 // - firing punches the view up, tilts it a little and widens the FOV for an
 //   instant (shotKick: the gun's numbers are in weapons/recoil.ts);
-// - aiming down the carbine's sights narrows the FOV: a zoom.
+// - aiming down the carbine's sights narrows the FOV: a zoom;
+// - walking on the ground the head bobs (view bobbing): a dip at every
+//   footfall, a sway from one foot to the other, a little roll and nod.
+//
+// THE BOB: one number, the STEP PHASE φ, grows while you move (faster when
+// you go faster). Each footfall is a multiple of π. Everything is a wave of φ:
+// - height: −h·(1 − |sin φ|). |sin| bounces off 0 with a sharp corner at
+//   every kπ: the eyes drop and snap back up, like a foot hitting the
+//   ground (a plain sine would be a smooth, floaty wave). The eyes only go
+//   DOWN, never above their height: no peeking through a low ceiling;
+// - sway: cos φ has a period of 2π = two steps, so the head goes to the left
+//   foot and back to the right one;
+// - roll and nod: the same waves, in degrees.
+// How much of it you see (bobAmount, 0..1) follows your speed on the ground
+// and fades out smoothly in the air and in a slide: a jump or a slide must
+// feel smooth, the contrast with the steps is part of the effect.
+// The gun's bob (weapons/viewmodel.ts) reads the same phase (stepPhase): its
+// lowest point falls on the same footfall as the head's.
 //
 // THE ZOOM: a narrower field of view shows a smaller slice of the world on
 // the same screen, so everything looks bigger. That's all a zoom is. But
@@ -66,6 +83,20 @@ export const cameraFeelSettings = {
   shotStiffness: 900,
   shotDamping: 0.4,
   shotSnap: 0.5,
+  /** View bob at full running speed: how far the eyes drop at every footfall, meters... */
+  bobHeight: 0.035,
+  /** ...how far the head sways toward the foot on the ground, meters... */
+  bobSide: 0.02,
+  /** ...the tilt toward that foot, degrees... */
+  bobRoll: 0.35,
+  /** ...and the nod down at every footfall, degrees (the "weight" of the step). */
+  bobNod: 0.3,
+  /** Step phase speed, radians per second: bobRate + bobRatePerSpeed × speed (a footfall every π). */
+  bobRate: 4,
+  bobRatePerSpeed: 0.9,
+  /** Crouched, aiming: this share of the bob. */
+  bobCrouched: 0.6,
+  bobAimed: 0.3,
 };
 
 let fov = cameraFeelSettings.baseFov;
@@ -89,6 +120,13 @@ let shake = 0; // current shake amplitude, radians
 // Shot punch: the same kind of spring, for pitch, roll (radians) and FOV (degrees).
 const shot = { pitch: 0, pitchVel: 0, roll: 0, rollVel: 0, fov: 0, fovVel: 0 };
 let fovPunch = 0; // degrees the shot adds to the FOV right now
+let bobPhase = 0; // the step phase φ: a footfall every π
+let bobAmount = 0; // 0 = no bob, 1 = running at full speed (smoothed)
+
+/** The step phase (a footfall every π): the gun's bob follows it. */
+export function stepPhase(): number {
+  return bobPhase;
+}
 
 /**
  * A shot: the view is punched UP by `up` radians, tilted by `roll` radians
@@ -163,12 +201,20 @@ function approach(current: number, target: number, rate: number, dt: number): nu
   return target + (current - target) * Math.exp(-rate * dt);
 }
 
-/** Call every frame. Returns the eye height to use; updates FOV and roll on the camera. */
+/** Where to put the eyes, from updateCameraFeel. */
+export interface EyeOffset {
+  /** Height above the feet, meters (crouch and the bob's dip included). */
+  height: number;
+  /** Sideways along the view's right direction, meters (the bob's sway). */
+  side: number;
+}
+
+/** Call every frame. Returns where to put the eyes; updates FOV and roll on the camera. */
 export function updateCameraFeel(
   camera: THREE.PerspectiveCamera,
   player: PlayerState,
   dt: number,
-): number {
+): EyeOffset {
   const s = cameraFeelSettings;
   const speed = Math.hypot(player.vx, player.vz);
 
@@ -219,12 +265,29 @@ export function updateCameraFeel(
   // Shake: a new random offset every frame, smaller and smaller (exponential decay).
   shake *= Math.exp(-s.hurtShakeDecay * dt);
   const jitter = () => (Math.random() * 2 - 1) * shake;
-  camera.rotation.z = roll + snap.roll + shot.roll + jitter();
-  camera.rotation.x += snap.pitch + shot.pitch + jitter();
+
+  // 3. View bob. Only on the ground, never in a slide; up to full at run speed.
+  let running = player.onGround && !player.sliding ? Math.min(speed / tuning.maxGroundSpeed, 1) : 0;
+  if (player.crouched) running *= s.bobCrouched;
+  running *= 1 - (1 - s.bobAimed) * ads; // steady when aiming
+  if (!videoSettings.viewBob) running = 0; // the menu's "Ondeggiamento della vista"
+  bobAmount = approach(bobAmount, running, 8, dt);
+  bobPhase += dt * (s.bobRate + s.bobRatePerSpeed * speed);
+  if (bobPhase > 2 * Math.PI) bobPhase -= 2 * Math.PI; // the same wave, smaller numbers
+  const footfall = 1 - Math.abs(Math.sin(bobPhase)); // 1 on a footfall, 0 between two
+  const foot = Math.cos(bobPhase); // +1 on one foot, −1 on the other
+  const bobRoll = THREE.MathUtils.degToRad(s.bobRoll) * foot * bobAmount;
+  const bobNod = -THREE.MathUtils.degToRad(s.bobNod) * footfall * bobAmount;
+
+  camera.rotation.z = roll + snap.roll + shot.roll + bobRoll + jitter();
+  camera.rotation.x += snap.pitch + shot.pitch + bobNod + jitter();
   camera.rotation.y += jitter();
 
-  // 3. Eye height: glide toward standing or crouched height.
+  // 4. Eye height: glide toward standing or crouched height, minus the bob's dip.
   const targetEye = player.crouched ? tuning.crouchEyeHeight : tuning.eyeHeight;
   eyeHeight = approach(eyeHeight, targetEye, s.eyeRate, dt);
-  return eyeHeight;
+  return {
+    height: eyeHeight - s.bobHeight * footfall * bobAmount,
+    side: s.bobSide * foot * bobAmount,
+  };
 }

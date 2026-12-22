@@ -29,7 +29,7 @@ import { adsAmount, heldItem, isAkimbo, isMelee, isPump, type SlotId, type Weapo
 import { poseAt, smoothstep, ZERO_POSE, type GunPose } from './elastic';
 import { lookingThroughScope } from '../scopeOverlay';
 import { RecoilSpring, recoilSettings } from './recoil';
-import { shotKick } from '../cameraFeel';
+import { shotKick, stepPhase } from '../cameraFeel';
 
 /** Mutable so the debug panel can change them. */
 export const viewmodelSettings = {
@@ -365,7 +365,6 @@ export function createViewmodel(): Viewmodel {
   let revolverReloadTime = tuning.revolverReloadTime;
   let swayX = 0;
   let swayY = 0;
-  let bobPhase = 0;
   let bobAmount = 0;
   let fallOffset = 0;
   let slideTilt = 0;
@@ -618,7 +617,8 @@ export function createViewmodel(): Viewmodel {
       const speed = Math.hypot(player.vx, player.vz);
       const running = player.onGround && !player.sliding ? Math.min(speed / tuning.maxGroundSpeed, 1.5) : 0;
       bobAmount = approach(bobAmount, running, 8, dt);
-      bobPhase += dt * (4 + speed * 0.9);
+      // The phase is the camera's (cameraFeel.ts): the gun dips on the same footfall as the head.
+      const bobPhase = stepPhase();
       const bobX = Math.sin(bobPhase) * s.bob * bobAmount * steady;
       const bobY = -Math.abs(Math.cos(bobPhase)) * s.bob * bobAmount * steady;
 

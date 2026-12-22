@@ -874,6 +874,14 @@ export function createDebugPanel(options: {
   feel.number(cameraFeelSettings, 'hurtDamping', 0.1, 1.5, 0.05);
   feel.number(cameraFeelSettings, 'hurtShake', 0, 6, 0.1);
   feel.number(cameraFeelSettings, 'hurtShakeDecay', 2, 30, 0.5);
+  feel.number(cameraFeelSettings, 'bobHeight', 0, 0.15, 0.005);
+  feel.number(cameraFeelSettings, 'bobSide', 0, 0.1, 0.005);
+  feel.number(cameraFeelSettings, 'bobRoll', 0, 3, 0.05);
+  feel.number(cameraFeelSettings, 'bobNod', 0, 3, 0.05);
+  feel.number(cameraFeelSettings, 'bobRate', 0, 15, 0.5);
+  feel.number(cameraFeelSettings, 'bobRatePerSpeed', 0, 3, 0.05);
+  feel.number(cameraFeelSettings, 'bobCrouched', 0, 1, 0.05);
+  feel.number(cameraFeelSettings, 'bobAimed', 0, 1, 0.05);
   feel.button('Copy values', () => copyToClipboard(toSource(cameraFeelSettings)));
 
   // --- Post-processing ---
